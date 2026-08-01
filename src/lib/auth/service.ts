@@ -1,5 +1,5 @@
 import prisma from '@/lib/prisma';
-import { UserRole, User } from '@prisma/client';
+import { UserRole, UserStatus, User } from '@prisma/client';
 import {
   detectIdentifierType,
   normalizeEmail,
@@ -9,8 +9,8 @@ import {
 } from './identifier';
 import { hashPassword, verifyPassword } from './password';
 import { createAuthToken, AuthTokenPayload } from './jwt';
-
 import { PublicUser, RegisterInput } from './types';
+
 export type { PublicUser, RegisterInput };
 
 /**
@@ -23,13 +23,16 @@ export function sanitizeUser(user: User): PublicUser {
 }
 
 /**
- * Authenticates user via single identifier (Email OR Phone) and password.
+ * Authenticates a user via email OR phone number and password.
+ * Checks that account status is ACTIVE before allowing login.
  */
-export async function loginUser(identifier: string, password: string): Promise<{ user: PublicUser; token: string }> {
+export async function loginUser(
+  identifier: string,
+  password: string,
+): Promise<{ user: PublicUser; token: string }> {
   const trimmedId = identifier.trim();
-  const trimmedPassword = password;
 
-  if (!trimmedId || !trimmedPassword) {
+  if (!trimmedId || !password) {
     throw new Error('Credenciais inválidas');
   }
 
@@ -42,144 +45,154 @@ export async function loginUser(identifier: string, password: string): Promise<{
 
   if (idType === 'EMAIL') {
     const normalizedEmail = normalizeEmail(trimmedId);
-    user = await prisma.user.findUnique({
-      where: { email: normalizedEmail },
-    });
+    user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
   } else if (idType === 'PHONE') {
-    const normalizedPh = normalizePhone(trimmedId);
-    // Find matching phone number in database
+    const normalizedPhone = normalizePhone(trimmedId);
     user = await prisma.user.findFirst({
       where: {
-        OR: [
-          { phoneNumber: trimmedId },
-          { phoneNumber: normalizedPh },
-        ],
+        OR: [{ phone: trimmedId }, { phone: normalizedPhone }],
       },
     });
   }
 
-  if (!user || !user.isActive) {
+  // Block INACTIVE / BLOCKED accounts with the same generic error to avoid enumeration
+  if (!user || user.status !== UserStatus.ACTIVE) {
     throw new Error('Credenciais inválidas');
   }
 
-  const isValidPassword = await verifyPassword(trimmedPassword, user.passwordHash);
-  if (!isValidPassword) {
+  const isValidPwd = await verifyPassword(password, user.passwordHash);
+  if (!isValidPwd) {
     throw new Error('Credenciais inválidas');
   }
 
-  // Create JWT Auth Token
+  // Update lastLoginAt asynchronously — don't block the response
+  prisma.user
+    .update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+    })
+    .catch(() => {
+      // Non-critical — ignore if it fails
+    });
+
   const tokenPayload: AuthTokenPayload = {
     sub: user.id,
-    email: user.email,
+    email: user.email ?? '',
     role: user.role,
     fullName: user.fullName,
   };
 
   const token = await createAuthToken(tokenPayload);
 
-  return {
-    user: sanitizeUser(user),
-    token,
-  };
+  return { user: sanitizeUser(user), token };
 }
 
 /**
- * Registers a new patient account with validation.
+ * Registers a new PATIENT account.
+ * Validates fields, checks uniqueness, hashes password and creates a PatientProfile.
  */
-export async function registerUser(input: RegisterInput): Promise<{ user: PublicUser; token: string }> {
+export async function registerUser(
+  input: RegisterInput,
+): Promise<{ user: PublicUser; token: string }> {
   const fullName = input.fullName?.trim();
   const rawEmail = input.email?.trim();
   const rawPhone = input.phoneNumber?.trim();
   const password = input.password;
   const confirmPassword = input.confirmPassword;
 
-  // 1. Mandatory field checks
+  // ── 1. Field validation ──────────────────────────────────
   if (!fullName || fullName.length < 2) {
     throw new Error('Por favor, informe o seu nome completo.');
   }
-
   if (!rawEmail || !isValidEmail(rawEmail)) {
     throw new Error('Por favor, informe um endereço de e-mail válido.');
   }
-
   if (!rawPhone || !isValidPhone(rawPhone)) {
     throw new Error('Por favor, informe um número de telemóvel válido.');
   }
-
   if (!password || password.length < 6) {
     throw new Error('A palavra-passe deve conter pelo menos 6 caracteres.');
   }
-
   if (confirmPassword !== undefined && password !== confirmPassword) {
     throw new Error('As palavras-passe não coincidem.');
   }
 
   const email = normalizeEmail(rawEmail);
-  const phoneNumber = normalizePhone(rawPhone);
+  const phone = normalizePhone(rawPhone);
 
-  // 2. Check duplicate email
-  const existingEmailUser = await prisma.user.findUnique({
-    where: { email },
-  });
-  if (existingEmailUser) {
-    throw new Error('Este endereço de e-mail já está em uso.');
-  }
+  // ── 2. Uniqueness checks ─────────────────────────────────
+  const [existingEmail, existingPhone] = await Promise.all([
+    prisma.user.findUnique({ where: { email } }),
+    prisma.user.findFirst({ where: { OR: [{ phone: rawPhone }, { phone }] } }),
+  ]);
 
-  // 3. Check duplicate phone number
-  const existingPhoneUser = await prisma.user.findFirst({
-    where: {
-      OR: [
-        { phoneNumber: rawPhone },
-        { phoneNumber },
-      ],
-    },
-  });
-  if (existingPhoneUser) {
-    throw new Error('Este número de telemóvel já está em uso.');
-  }
+  if (existingEmail) throw new Error('Este endereço de e-mail já está em uso.');
+  if (existingPhone) throw new Error('Este número de telemóvel já está em uso.');
 
-  // 4. Hash password
+  // ── 3. Persist ───────────────────────────────────────────
   const passwordHash = await hashPassword(password);
 
-  // 5. Create user with PATIENT role
   const user = await prisma.user.create({
     data: {
       fullName,
       email,
-      phoneNumber: rawPhone, // Store original formatted or normalized string
+      phone: rawPhone,
       passwordHash,
       role: UserRole.PATIENT,
-      isActive: true,
+      status: UserStatus.ACTIVE,
+      // Automatically create the patient profile with a generated code
+      patientProfile: {
+        create: {
+          patientCode: await generatePatientCode(),
+          onboardingStatus: 'PENDING',
+        },
+      },
     },
   });
 
-  // 6. Generate token for auto-login
+  // ── 4. Issue token ───────────────────────────────────────
   const tokenPayload: AuthTokenPayload = {
     sub: user.id,
-    email: user.email,
+    email: user.email ?? '',
     role: user.role,
     fullName: user.fullName,
   };
 
   const token = await createAuthToken(tokenPayload);
 
-  return {
-    user: sanitizeUser(user),
-    token,
-  };
+  return { user: sanitizeUser(user), token };
 }
 
 /**
- * Gets user from database by decoded JWT payload subject ID.
+ * Fetches the current authenticated user by their JWT subject ID.
+ * Returns null if the user doesn't exist or is not ACTIVE.
  */
 export async function getUserById(userId: string): Promise<PublicUser | null> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-  });
+  const user = await prisma.user.findUnique({ where: { id: userId } });
 
-  if (!user || !user.isActive) {
+  if (!user || user.status !== UserStatus.ACTIVE) {
     return null;
   }
 
   return sanitizeUser(user);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Internal helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Generates a unique patient code in the format PAT-NNNN.
+ * Finds the current highest code and increments by 1.
+ */
+async function generatePatientCode(): Promise<string> {
+  const last = await prisma.patientProfile.findFirst({
+    orderBy: { patientCode: 'desc' },
+    select: { patientCode: true },
+  });
+
+  if (!last) return 'PAT-0001';
+
+  const num = parseInt(last.patientCode.replace('PAT-', ''), 10) || 0;
+  return `PAT-${String(num + 1).padStart(4, '0')}`;
 }

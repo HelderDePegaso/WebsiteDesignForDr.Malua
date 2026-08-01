@@ -1,4 +1,6 @@
-// This is your Prisma schema file,
+// ============================================================
+// Prisma Schema — Dr. José Malua Clinical Platform
+// ============================================================
 // learn more about it in the docs: https://pris.ly/d/prisma-schema
 
 generator client {
@@ -6,35 +8,71 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
-// ==========================
-// ENUMS
-// ==========================
 
+// ============================================================
+// ENUMS
+// ============================================================
+
+/// System user roles
 enum UserRole {
   ADMIN
   PATIENT
 }
 
-enum EncounterStatus {
-  OPEN
-  PAUSED
-  CLOSED
-  CANCELLED
+/// Account lifecycle status
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
 }
 
-enum SessionScheduleStatus {
+/// Biological / self-identified gender
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+/// Patient onboarding progress
+enum PatientOnboardingStatus {
   PENDING
+  ACTIVE
+  INACTIVE
+}
+
+/// Full clinical session lifecycle
+enum SessionStatus {
+  REQUESTED
   CONFIRMED
   RESCHEDULED
-  CANCELLED
+  IN_PROGRESS
   COMPLETED
+  CANCELLED
   NO_SHOW
 }
 
+/// How the appointment takes place
+enum SessionModality {
+  ONLINE
+  PRESENTIAL
+  BOTH
+}
+
+/// Type of time-block added to the psychologist's calendar
+enum AvailabilityBlockType {
+  VACATION
+  MEETING
+  UNAVAILABLE
+  OTHER
+}
+
+/// In-app notification categories
 enum NotificationType {
   SYSTEM
   APPOINTMENT
@@ -42,135 +80,302 @@ enum NotificationType {
   CANCELLATION
 }
 
-// ==========================
+// ============================================================
 // IDENTITY DOMAIN
-// ==========================
+// ============================================================
 
-/// Represents a system user (Patient or Administrator)
-/// Note: Passwords must be hashed with BCrypt (Salt Rounds = 10)
+/// Core identity & authentication record.
+/// All other domain-specific data lives in separate profile tables.
+/// Passwords MUST be hashed with bcrypt (saltRounds = 10).
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  role         UserRole
+  id           String     @id @default(uuid()) @db.Uuid
   fullName     String
-  phoneNumber  String
-  email        String   @unique
+  email        String?    @unique
+  phone        String?    @unique
   passwordHash String
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  role         UserRole
+  status       UserStatus @default(ACTIVE)
+  birthDate    DateTime?  @db.Date
+  gender       Gender?
+  lastLoginAt  DateTime?  @db.Timestamptz
+  createdAt    DateTime   @default(now()) @db.Timestamptz
+  updatedAt    DateTime   @updatedAt @db.Timestamptz
 
-  // Relationships
-  encounters    Encounter[]
+  // ── Profiles ──────────────────────────────────────────────
+  patientProfile      PatientProfile?
+  psychologistProfile PsychologistProfile?
+
+  // ── Sessions (multi-role) ──────────────────────────────────
+  patientSessions      Session[] @relation("PatientSessions")
+  psychologistSessions Session[] @relation("PsychologistSessions")
+  createdSessions      Session[] @relation("CreatedBySessions")
+
+  // ── Availability ───────────────────────────────────────────
+  availabilityRules      AvailabilityRule[]
+  availabilityExceptions AvailabilityException[]
+
+  // ── Clinical data ──────────────────────────────────────────
+  sessionNotes         SessionNote[]
+  uploadedDocuments    PatientDocument[] @relation("DocumentUploader")
+  sessionStatusChanges SessionStatusHistory[]
+
+  // ── Platform ───────────────────────────────────────────────
+  auditLogs     AuditLog[]
   notifications Notification[]
 
   @@map("users")
 }
 
-/// Notifications sent to users
+/// Patient-specific profile data.
+/// One-to-one with users where role = PATIENT.
+model PatientProfile {
+  userId                String                  @id @db.Uuid
+  patientCode           String                  @unique // e.g. PAT-0001
+  address               String?                 @db.Text
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  onboardingStatus      PatientOnboardingStatus @default(PENDING)
+  createdAt             DateTime                @default(now()) @db.Timestamptz
+  updatedAt             DateTime                @updatedAt @db.Timestamptz
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents PatientDocument[] @relation("PatientDocuments")
+
+  @@map("patient_profiles")
+}
+
+/// Professional profile for the psychologist (Dr. José Malua).
+/// Drives the public-facing page and the internal admin profile section.
+model PsychologistProfile {
+  userId            String   @id @db.Uuid
+  professionalTitle String?
+  bio               String?  @db.Text
+  licenseNumber     String?  @unique
+  profilePhotoUrl   String?
+  publicContact     String?
+  socialLinks       Json?    @db.JsonB // { instagram, linkedin, facebook, website }
+  createdAt         DateTime @default(now()) @db.Timestamptz
+  updatedAt         DateTime @updatedAt @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("psychologist_profiles")
+}
+
+// ============================================================
+// AVAILABILITY DOMAIN
+// ============================================================
+
+/// Weekly recurring working slots for the psychologist.
+/// weekday: 0=Sunday … 6=Saturday (ISO: 1=Monday … 7=Sunday — use 0-6 for JS compatibility)
+model AvailabilityRule {
+  id                 String          @id @default(uuid()) @db.Uuid
+  psychologistUserId String          @db.Uuid
+  weekday            Int // 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
+  startTime          String // "HH:MM" — stored as text for portability
+  endTime            String // "HH:MM"
+  modality           SessionModality
+  isActive           Boolean         @default(true)
+  timezone           String          @default("Europe/Lisbon")
+  createdAt          DateTime        @default(now()) @db.Timestamptz
+  updatedAt          DateTime        @updatedAt @db.Timestamptz
+
+  psychologist User @relation(fields: [psychologistUserId], references: [id], onDelete: Cascade)
+
+  @@index([psychologistUserId, weekday])
+  @@map("availability_rules")
+}
+
+/// Ad-hoc blocked periods that override recurring rules (holidays, meetings, etc.)
+model AvailabilityException {
+  id                 String                @id @default(uuid()) @db.Uuid
+  psychologistUserId String                @db.Uuid
+  startAt            DateTime              @db.Timestamptz
+  endAt              DateTime              @db.Timestamptz
+  reason             String?
+  blockType          AvailabilityBlockType @default(UNAVAILABLE)
+  createdAt          DateTime              @default(now()) @db.Timestamptz
+
+  psychologist User @relation(fields: [psychologistUserId], references: [id], onDelete: Cascade)
+
+  @@index([psychologistUserId, startAt])
+  @@map("availability_exceptions")
+}
+
+// ============================================================
+// SERVICE AREAS DOMAIN
+// ============================================================
+
+/// Clinical intervention areas (e.g. Anxiety, Depression, Couples Therapy).
+/// Drives the public services page and session categorisation.
+model ServiceArea {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  description String?  @db.Text
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  updatedAt   DateTime @updatedAt @db.Timestamptz
+
+  sessions Session[]
+
+  @@map("service_areas")
+}
+
+// ============================================================
+// CLINICAL SESSIONS DOMAIN
+// ============================================================
+
+/// The core clinical appointment record.
+/// sessionNumber is a human-readable sequential ID starting at 1000
+/// (sequence adjusted via raw SQL in seed / initial migration).
+model Session {
+  id                       String          @id @default(uuid()) @db.Uuid
+  sessionNumber            Int             @unique @default(autoincrement())
+  patientUserId            String          @db.Uuid
+  psychologistUserId       String          @db.Uuid
+  serviceAreaId            String?         @db.Uuid
+  modality                 SessionModality
+  status                   SessionStatus   @default(REQUESTED)
+  scheduledStartAt         DateTime        @db.Timestamptz
+  scheduledEndAt           DateTime        @db.Timestamptz
+  requestedAt              DateTime        @default(now()) @db.Timestamptz
+  confirmedAt              DateTime?       @db.Timestamptz
+  startedAt                DateTime?       @db.Timestamptz
+  endedAt                  DateTime?       @db.Timestamptz
+  cancelledAt              DateTime?       @db.Timestamptz
+  cancellationReason       String?         @db.Text
+  rescheduledFromSessionId String?         @db.Uuid
+  createdByUserId          String          @db.Uuid
+  updatedAt                DateTime        @updatedAt @db.Timestamptz
+
+  // ── Relations ─────────────────────────────────────────────
+  patient      User         @relation("PatientSessions", fields: [patientUserId], references: [id])
+  psychologist User         @relation("PsychologistSessions", fields: [psychologistUserId], references: [id])
+  serviceArea  ServiceArea? @relation(fields: [serviceAreaId], references: [id])
+  createdBy    User         @relation("CreatedBySessions", fields: [createdByUserId], references: [id])
+
+  /// Self-referential: links rescheduled session to the original
+  rescheduledFromSession Session?  @relation("RescheduledFrom", fields: [rescheduledFromSessionId], references: [id])
+  rescheduledToSessions  Session[] @relation("RescheduledFrom")
+
+  statusHistory SessionStatusHistory[]
+  notes         SessionNote[]
+  documents     PatientDocument[]
+
+  @@index([patientUserId])
+  @@index([psychologistUserId])
+  @@index([psychologistUserId, scheduledStartAt])
+  @@index([status])
+  @@map("sessions")
+}
+
+/// Full audit trail of every status transition for a session.
+model SessionStatusHistory {
+  id              String        @id @default(uuid()) @db.Uuid
+  sessionId       String        @db.Uuid
+  fromStatus      SessionStatus? // null on initial REQUESTED creation
+  toStatus        SessionStatus
+  changedByUserId String        @db.Uuid
+  reason          String?       @db.Text
+  changedAt       DateTime      @default(now()) @db.Timestamptz
+
+  session   Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  changedBy User    @relation(fields: [changedByUserId], references: [id])
+
+  @@index([sessionId])
+  @@map("session_status_history")
+}
+
+/// Clinical notes written by the psychologist during or after a session.
+/// Each session may have multiple notes (process notes, summary, follow-up).
+model SessionNote {
+  id                 String   @id @default(uuid()) @db.Uuid
+  sessionId          String   @db.Uuid
+  psychologistUserId String   @db.Uuid
+  content            String   @db.Text
+  createdAt          DateTime @default(now()) @db.Timestamptz
+  updatedAt          DateTime @updatedAt @db.Timestamptz
+
+  session      Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  psychologist User    @relation(fields: [psychologistUserId], references: [id])
+
+  @@index([sessionId])
+  @@map("session_notes")
+}
+
+/// Files uploaded in the context of a patient (optionally linked to a session).
+model PatientDocument {
+  id               String   @id @default(uuid()) @db.Uuid
+  patientUserId    String   @db.Uuid
+  sessionId        String?  @db.Uuid
+  fileName         String
+  storageKey       String   @unique // path / object-store key
+  mimeType         String
+  sizeBytes        BigInt
+  uploadedByUserId String   @db.Uuid
+  createdAt        DateTime @default(now()) @db.Timestamptz
+
+  patientProfile PatientProfile @relation("PatientDocuments", fields: [patientUserId], references: [userId])
+  session        Session?        @relation(fields: [sessionId], references: [id])
+  uploadedBy     User            @relation("DocumentUploader", fields: [uploadedByUserId], references: [id])
+
+  @@index([patientUserId])
+  @@map("patient_documents")
+}
+
+// ============================================================
+// AUDIT DOMAIN
+// ============================================================
+
+/// Immutable record of significant system actions.
+/// actor_user_id is nullable to support system-generated events.
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String // e.g. "SESSION_STATUS_CHANGED", "PATIENT_PROFILE_UPDATED"
+  entityType  String // e.g. "Session", "PatientProfile"
+  entityId    String? // UUID of the affected record
+  metadata    Json?    @db.JsonB // additional context (diff, IP, etc.)
+  createdAt   DateTime @default(now()) @db.Timestamptz
+
+  actor User? @relation(fields: [actorUserId], references: [id])
+
+  @@index([actorUserId])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+// ============================================================
+// NOTIFICATIONS DOMAIN
+// ============================================================
+
+/// In-app notifications delivered to any user.
 model Notification {
   id        String           @id @default(uuid()) @db.Uuid
   userId    String           @db.Uuid
   type      NotificationType
   title     String
-  message   String
+  message   String           @db.Text
   isRead    Boolean          @default(false)
-  readAt    DateTime?
-  createdAt DateTime         @default(now())
+  readAt    DateTime?        @db.Timestamptz
+  createdAt DateTime         @default(now()) @db.Timestamptz
 
-  // Relationships
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId])
   @@map("notifications")
 }
 
-// ==========================
-// CLINICAL DOMAIN
-// ==========================
-
-/// Clinical encounter grouping multiple patient sessions
-model Encounter {
-  id                 String          @id @default(uuid()) @db.Uuid
-  patientId          String          @db.Uuid
-  status             EncounterStatus @default(OPEN)
-  presentedComplaint String
-  clinicalAssessment String?
-  summary            String?
-  openedAt           DateTime        @default(now())
-  closedAt           DateTime?
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @updatedAt
-
-  // Relationships
-  patient  User      @relation(fields: [patientId], references: [id], onDelete: Cascade)
-  sessions Session[]
-
-  @@map("encounters")
-}
-
-/// Clinical treatment session within an encounter
-model Session {
-  id            String    @id @default(uuid()) @db.Uuid
-  encounterId   String    @db.Uuid
-  sessionNumber Int
-  startedAt     DateTime?
-  finishedAt    DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-
-  // Relationships
-  encounter Encounter        @relation(fields: [encounterId], references: [id], onDelete: Cascade)
-  schedule  SessionSchedule?
-  note      SessionNote?
-
-  @@map("sessions")
-}
-
-/// Scheduling details associated with a session
-model SessionSchedule {
-  id                 String                @id @default(uuid()) @db.Uuid
-  sessionId          String                @unique @db.Uuid
-  scheduledStart     DateTime
-  scheduledEnd       DateTime
-  status             SessionScheduleStatus @default(PENDING)
-  cancellationReason String?
-  createdAt          DateTime              @default(now())
-  updatedAt          DateTime              @updatedAt
-
-  // Relationships
-  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-
-  @@map("session_schedules")
-}
-
-/// Clinical notes recorded during or after a session
-model SessionNote {
-  id        String   @id @default(uuid()) @db.Uuid
-  sessionId String   @unique @db.Uuid
-  content   String   @db.Text
-  private   Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  // Relationships
-  session     Session      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  attachments Attachment[]
-
-  @@map("session_notes")
-}
-
-/// Files attached to clinical session notes
-model Attachment {
-  id               String   @id @default(uuid()) @db.Uuid
-  sessionNoteId    String   @db.Uuid
-  fileName         String
-  originalFileName String
-  storageKey       String
-  mimeType         String
-  fileSize         BigInt
-  createdAt        DateTime @default(now())
-
-  // Relationships
-  sessionNote SessionNote @relation(fields: [sessionNoteId], references: [id], onDelete: Cascade)
-
-  @@map("attachments")
-}
+// ============================================================
+// FUTURE EXPANSION STUBS
+// ============================================================
+// The following domains are NOT yet implemented but the schema
+// has been designed to accommodate them without breaking changes:
+//
+//  • RefreshToken  — table: refresh_tokens  (userId, token, expiresAt, revokedAt)
+//  • OtpCode       — table: otp_codes       (userId, code, purpose, expiresAt, usedAt)
+//  • Message       — table: messages        (senderId, recipientId, sessionId?, content, readAt)
+//  • Invoice       — table: invoices        (sessionId, patientUserId, amount, status, paidAt)
+//  • Payment       — table: payments        (invoiceId, method, reference, paidAt, metadata)
+//
+// Add these models in a separate migration when needed.

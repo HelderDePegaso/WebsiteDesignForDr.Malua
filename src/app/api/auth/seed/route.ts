@@ -1,9 +1,17 @@
+/**
+ * DEV-ONLY seed endpoint — creates development accounts if they don't exist.
+ * This route should be disabled or protected in production.
+ */
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
-import { UserRole } from '@prisma/client';
+import { UserRole, UserStatus } from '@prisma/client';
 import { hashPassword } from '@/lib/auth/password';
 
 export async function POST() {
+  if (process.env.NODE_ENV === 'production') {
+    return NextResponse.json({ error: 'Not available in production' }, { status: 403 });
+  }
+
   try {
     const devPasswordHash = await hashPassword('dev.123');
 
@@ -15,12 +23,12 @@ export async function POST() {
     if (!existingAdmin) {
       await prisma.user.create({
         data: {
-          fullName: 'Administrador Dev',
+          fullName: 'Dr. José Malua (Dev)',
           email: 'admin@dev.com',
-          phoneNumber: '+351912345678',
+          phone: '+351912345678',
           passwordHash: devPasswordHash,
           role: UserRole.ADMIN,
-          isActive: true,
+          status: UserStatus.ACTIVE,
         },
       });
     }
@@ -31,16 +39,23 @@ export async function POST() {
     });
 
     if (!existingPatient) {
-      await prisma.user.create({
+      const patient = await prisma.user.create({
         data: {
           fullName: 'Paciente Dev',
           email: 'paciente@dev.com',
-          phoneNumber: '+351987654321',
+          phone: '+351987654321',
           passwordHash: devPasswordHash,
           role: UserRole.PATIENT,
-          isActive: true,
+          status: UserStatus.ACTIVE,
+          patientProfile: {
+            create: {
+              patientCode: 'PAT-0002',
+              onboardingStatus: 'PENDING',
+            },
+          },
         },
       });
+      void patient; // suppress unused warning
     }
 
     return NextResponse.json({
