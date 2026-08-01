@@ -5,13 +5,13 @@ import Footer from "@/components/Footer";
 import { AuthProvider } from "@/context/AuthContext";
 
 export const metadata: Metadata = {
-  title: "Dr. José Malua — Psicólogo Clínico · Lisboa",
+  title: "Dr. José Malua — Psicólogo Clínico · Luanda",
   description:
-    "Psicólogo clínico com 12 anos de experiência, especializado em ansiedade, depressão, trauma e desenvolvimento pessoal. Consultas presenciais em Lisboa e online.",
-  keywords: ["psicólogo", "psicologia clínica", "Lisboa", "ansiedade", "depressão", "terapia"],
+    "Psicólogo clínico com 12 anos de experiência, especializado em ansiedade, depressão, trauma e desenvolvimento pessoal. Consultas presenciais em Luanda e online.",
+  keywords: ["psicólogo", "psicologia clínica", "Luanda", "ansiedade", "depressão", "terapia"],
   openGraph: {
     title: "Dr. José Malua — Psicólogo Clínico",
-    description: "Um espaço de escuta, sem julgamentos. Consultas em Lisboa e online.",
+    description: "Um espaço de escuta, sem julgamentos. Consultas em Luanda e online.",
     locale: "pt_PT",
     type: "website",
   },
@@ -23,7 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <AuthProvider>
           <Navbar />
-          <main className="pt-16">{children}</main>
+          <main>{children}</main>
           <Footer />
         </AuthProvider>
       </body>

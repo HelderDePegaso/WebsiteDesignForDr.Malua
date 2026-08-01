@@ -10,15 +10,8 @@ import {
 import { hashPassword, verifyPassword } from './password';
 import { createAuthToken, AuthTokenPayload } from './jwt';
 
-export type PublicUser = Omit<User, 'passwordHash'>;
-
-export interface RegisterInput {
-  fullName: string;
-  email: string;
-  phoneNumber: string;
-  password: string;
-  confirmPassword?: string;
-}
+import { PublicUser, RegisterInput } from './types';
+export type { PublicUser, RegisterInput };
 
 /**
  * Removes sensitive fields from User entity.

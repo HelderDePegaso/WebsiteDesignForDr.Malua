@@ -2,7 +2,7 @@
 
 import React, { createContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { PublicUser, RegisterInput } from '@/lib/auth/service';
+import { PublicUser, RegisterInput } from '@/lib/auth/types';
 
 interface AuthContextType {
   user: PublicUser | null;

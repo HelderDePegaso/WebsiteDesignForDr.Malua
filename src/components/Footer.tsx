@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Phone, Mail, MapPin } from "lucide-react";
 
 const LINKS = [
@@ -11,6 +14,12 @@ const LINKS = [
 ];
 
 export default function Footer() {
+  const pathname = usePathname();
+
+  if (pathname.startsWith('/admin')) {
+    return null;
+  }
+
   return (
     <footer className="bg-[var(--primary)] text-[var(--primary-foreground)] py-12">
       <div className="max-w-6xl mx-auto px-6 md:px-12">

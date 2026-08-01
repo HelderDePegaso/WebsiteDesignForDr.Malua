@@ -34,6 +34,7 @@ async function getSessionFromReq(req: NextRequest): Promise<TokenPayload | null>
       role: payload.role as 'ADMIN' | 'PATIENT',
     };
   } catch {
+    // Token expired, malformed, or invalid signature → treat as unauthenticated
     return null;
   }
 }
@@ -42,29 +43,31 @@ export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const session = await getSessionFromReq(req);
 
-  // 1. Admin Routes Protection (/admin, /admin/*)
+  // ─── 1. Admin Dashboard Pages (/admin, /admin/*) ─────────────────────────
   if (pathname.startsWith('/admin')) {
+    // Not authenticated at all → redirect to login with return URL
     if (!session) {
       const loginUrl = new URL('/login', req.url);
       loginUrl.searchParams.set('redirect', pathname);
       return NextResponse.redirect(loginUrl);
     }
 
+    // Authenticated but NOT an admin (e.g. patient) → redirect to homepage
     if (session.role !== 'ADMIN') {
-      // Patient trying to access admin dashboard -> redirect to home
-      return NextResponse.redirect(new URL('/', req.url));
+      return NextResponse.redirect(new URL('/?erro=acesso-negado', req.url));
     }
 
+    // Valid admin session → allow through
     return NextResponse.next();
   }
 
-  // 2. Auth Pages Protection (/login, /register) for already authenticated users
+  // ─── 2. Auth Pages Guard (/login, /register) ─────────────────────────────
+  // Prevent already-authenticated users from seeing login/register pages
   if (pathname === '/login' || pathname === '/register') {
     if (session) {
-      if (session.role === 'ADMIN') {
-        return NextResponse.redirect(new URL('/admin', req.url));
-      }
-      return NextResponse.redirect(new URL('/', req.url));
+      return NextResponse.redirect(
+        new URL(session.role === 'ADMIN' ? '/admin' : '/', req.url)
+      );
     }
   }
 
@@ -74,12 +77,11 @@ export async function middleware(req: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * Match all request paths except for the ones starting with:
-     * - api/auth (auth API endpoints)
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico, sitemap.xml, robots.txt (metadata files)
+     * Run middleware on all paths EXCEPT:
+     * - /api/auth/* (login, logout, register, me – must remain public)
+     * - Next.js internals (_next/static, _next/image)
+     * - Static assets (svg, png, jpg, ico, etc.)
      */
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!api/auth|_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
   ],
 };
