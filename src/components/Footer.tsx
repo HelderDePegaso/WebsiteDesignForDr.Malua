@@ -6,9 +6,8 @@ import { Phone, Mail, MapPin } from "lucide-react";
 
 const LINKS = [
   { label: "Sobre", href: "/#sobre" },
-  { label: "Serviços", href: "/#servicos" },
-  { label: "Abordagem", href: "/#abordagem" },
-  { label: "Depoimentos", href: "/#depoimentos" },
+  { label: "Especialidades", href: "/#servicos" },
+  { label: "Tabela de Preços (Kz)", href: "/#precos" },
   { label: "Contacto", href: "/#contacto" },
   { label: "Artigos", href: "/artigos" },
 ];
@@ -25,10 +24,10 @@ export default function Footer() {
       <div className="max-w-6xl mx-auto px-6 md:px-12">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 pb-8 border-b border-white/15">
           <div>
-            <div className="font-[family-name:var(--font-fraunces)] font-light text-xl mb-1">Dr. José Malua</div>
-            <div className="text-xs tracking-[0.15em] uppercase text-white/50">Psicólogo Clínico · OPP nº 42.817</div>
+            <div className="font-[family-name:var(--font-fraunces)] font-light text-xl mb-1">Dr. José Domingos Malua</div>
+            <div className="text-xs tracking-[0.15em] uppercase text-white/50">Psicólogo Clínico & Forense · OPP Nº 002325</div>
             <p className="text-xs text-white/55 leading-relaxed mt-4 max-w-xs">
-              Consultório em Lisboa. Atendimento presencial e online para todo o país.
+              MALUAPSI — Psicologia Clínica, Perícia Judicial e Saúde Mental. Consultório em Luanda, Angola. Atendimento presencial e online.
             </p>
           </div>
           <div>
@@ -42,29 +41,25 @@ export default function Footer() {
             </ul>
           </div>
           <div>
-            <div className="text-xs tracking-widest uppercase text-white/50 mb-4">Horário</div>
-            <div className="space-y-1.5 text-sm text-white/70">
-              <div className="flex justify-between gap-6"><span>Segunda – Sexta</span><span>9h – 20h</span></div>
-              <div className="flex justify-between gap-6"><span>Sábado</span><span>10h – 14h</span></div>
-              <div className="flex justify-between gap-6"><span>Domingo</span><span>Fechado</span></div>
-            </div>
-            <div className="mt-5 space-y-2">
+            <div className="text-xs tracking-widest uppercase text-white/50 mb-4">Contactos Diretos</div>
+            <div className="space-y-2.5">
               {[
-                { Icon: Phone, label: "+351 912 345 678" },
-                { Icon: Mail, label: "jose.malua@psicologia.pt" },
-                { Icon: MapPin, label: "Av. da Liberdade, 210 · Lisboa" },
+                { Icon: Phone, label: "+244 956 042 037 (WhatsApp)" },
+                { Icon: Mail, label: "info.geral@maluapsi.com" },
+                { Icon: Mail, label: "malua989@gmail.com" },
+                { Icon: MapPin, label: "Luanda · Angola" },
               ].map(({ Icon, label }) => (
                 <div key={label} className="flex items-center gap-2">
-                  <Icon size={12} className="text-white/50 shrink-0" />
-                  <span className="text-xs text-white/60">{label}</span>
+                  <Icon size={14} className="text-white/50 shrink-0" />
+                  <span className="text-xs text-white/70 font-mono">{label}</span>
                 </div>
               ))}
             </div>
           </div>
         </div>
         <div className="pt-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs text-white/40">
-          <span>© 2024 Dr. José Malua. Todos os direitos reservados.</span>
-          <span>Membro da Ordem dos Psicólogos Portugueses</span>
+          <span>© 2025 MALUAPSI — Dr. José Domingos Malua. Todos os direitos reservados.</span>
+          <span>Ordem dos Psicólogos · OPP Nº 002325</span>
         </div>
       </div>
     </footer>

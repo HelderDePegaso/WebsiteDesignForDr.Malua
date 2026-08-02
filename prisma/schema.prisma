@@ -209,12 +209,16 @@ model AvailabilityException {
 /// Clinical intervention areas (e.g. Anxiety, Depression, Couples Therapy).
 /// Drives the public services page and session categorisation.
 model ServiceArea {
-  id          String   @id @default(uuid()) @db.Uuid
-  name        String
-  description String?  @db.Text
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now()) @db.Timestamptz
-  updatedAt   DateTime @updatedAt @db.Timestamptz
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  description  String?  @db.Text
+  duration     String?
+  priceKz      Float?
+  tag          String?
+  displayOrder Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now()) @db.Timestamptz
+  updatedAt    DateTime @updatedAt @db.Timestamptz
 
   sessions Session[]
 

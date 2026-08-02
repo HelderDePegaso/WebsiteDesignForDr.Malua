@@ -6,12 +6,12 @@ import { UserCheck, Save, MapPin, Phone, Mail, Award, CheckCircle2 } from 'lucid
 export default function PerfilProfissionalPage() {
   const [saved, setSaved] = useState(false);
   const [formData, setFormData] = useState({
-    fullName: 'Dr. José Malua',
-    oppNumber: '42.817',
-    email: 'jose.malua@psicologia.pt',
-    phoneNumber: '+351 912 345 678',
-    address: 'Av. da Liberdade, 210 · Lisboa',
-    bio: 'Psicólogo clínico com 12 anos de experiência, especializado em ansiedade, depressão, trauma e desenvolvimento pessoal. Formação sólida em Terapia Cognitivo-Comportamental.',
+    fullName: 'Dr. José Domingos Malua',
+    oppNumber: '002325',
+    email: 'info.geral@maluapsi.com',
+    phoneNumber: '+244 956 042 037',
+    address: 'Luanda, Angola',
+    bio: 'Psicólogo Clínico, Criminal, Jurídico e Forense sediado em Luanda. Perito Judicial, Terapeuta do Esquema e Consultor em Saúde Mental. Especializado no acompanhamento de adultos, casais, famílias e perícias forenses.',
   });
 
   const handleSave = (e: React.FormEvent) => {
@@ -29,7 +29,7 @@ export default function PerfilProfissionalPage() {
             <span>Perfil Profissional do Doutor</span>
           </h1>
           <p className="text-xs text-[var(--muted-foreground)] mt-1">
-            Edição dos dados públicos e de contacto exibidos aos pacientes.
+            Edição dos dados públicos e de contacto exibidos aos pacientes e na plataforma MALUAPSI.
           </p>
         </div>
 
@@ -80,7 +80,7 @@ export default function PerfilProfissionalPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--foreground)] mb-2">Telemóvel do Consultório</label>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--foreground)] mb-2">Telemóvel / WhatsApp</label>
             <div className="relative">
               <Phone className="w-4 h-4 absolute left-3.5 top-3 text-[var(--muted-foreground)]" />
               <input
@@ -94,7 +94,7 @@ export default function PerfilProfissionalPage() {
         </div>
 
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--foreground)] mb-2">Endereço do Consultório Presencial</label>
+          <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--foreground)] mb-2">Localização do Consultório</label>
           <div className="relative">
             <MapPin className="w-4 h-4 absolute left-3.5 top-3 text-[var(--muted-foreground)]" />
             <input
