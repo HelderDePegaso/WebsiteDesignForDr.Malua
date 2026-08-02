@@ -17,3 +17,8 @@ ideias.txt
 # Tests and Seeds
 
 prisma/Seed.ts
+
+
+# Implementações
+
+deploy-neon.ps1

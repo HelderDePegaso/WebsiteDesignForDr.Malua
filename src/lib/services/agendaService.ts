@@ -1,0 +1,226 @@
+import prisma from '@/lib/prisma';
+import { SessionModality, SessionStatus, UserRole } from '@prisma/client';
+
+export interface AgendaQuery {
+  date: string; // YYYY-MM-DD
+  modality?: SessionModality | 'ALL';
+}
+
+export interface AgendaSlot {
+  timeSlot: string; // e.g. "09:00 - 10:00"
+  startAt: string;
+  endAt: string;
+  isAvailable: boolean;
+  blockReason?: string | null;
+  session?: {
+    id: string;
+    sessionNumber: number;
+    patientName: string;
+    patientEmail: string | null;
+    modality: SessionModality;
+    status: SessionStatus;
+    serviceAreaName: string | null;
+  } | null;
+}
+
+/**
+ * Computes calendar time slots for a given date by combining recurring working rules, exceptions, and existing bookings.
+ */
+export async function getAgendaByDate(query: AgendaQuery) {
+  const targetDate = new Date(query.date);
+  const startOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 0, 0, 0, 0);
+  const endOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 23, 59, 59, 999);
+
+  // JS weekday: 0 = Sun, 1 = Mon, ..., 6 = Sat
+  const weekday = targetDate.getDay();
+
+  // 1. Fetch psychologist admin user
+  const psychologist = await prisma.user.findFirst({
+    where: { role: UserRole.ADMIN },
+    select: { id: true },
+  });
+
+  if (!psychologist) {
+    return { slots: [], rules: [], exceptions: [], sessions: [] };
+  }
+
+  // 2. Fetch recurring rules for this weekday
+  const rules = await prisma.availabilityRule.findMany({
+    where: {
+      psychologistUserId: psychologist.id,
+      weekday,
+      isActive: true,
+    },
+    orderBy: { startTime: 'asc' },
+  });
+
+  // 3. Fetch exceptions covering targetDate
+  const exceptions = await prisma.availabilityException.findMany({
+    where: {
+      psychologistUserId: psychologist.id,
+      startAt: { lte: endOfDay },
+      endAt: { gte: startOfDay },
+    },
+  });
+
+  // 4. Fetch sessions on targetDate
+  const sessions = await prisma.session.findMany({
+    where: {
+      scheduledStartAt: { gte: startOfDay, lte: endOfDay },
+    },
+    include: {
+      patient: true,
+      serviceArea: true,
+    },
+    orderBy: { scheduledStartAt: 'asc' },
+  });
+
+  // Generate hourly slots from 08:00 to 19:00
+  const slots: AgendaSlot[] = [];
+
+  for (let hour = 8; hour < 19; hour++) {
+    const slotStart = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), hour, 0, 0, 0);
+    const slotEnd = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), hour + 1, 0, 0, 0);
+
+    const timeSlotStr = `${String(hour).padStart(2, '0')}:00 - ${String(hour + 1).padStart(2, '0')}:00`;
+
+    // Check if slot falls within working rules
+    const matchesRule = rules.find((r) => {
+      const [rStartH] = r.startTime.split(':').map(Number);
+      const [rEndH] = r.endTime.split(':').map(Number);
+      return hour >= rStartH && hour < rEndH;
+    });
+
+    // Check if slot is blocked by an exception
+    const exception = exceptions.find((e) => e.startAt <= slotStart && e.endAt >= slotEnd);
+
+    // Check if a session is booked in this slot
+    const session = sessions.find((s) => {
+      const sStart = new Date(s.scheduledStartAt);
+      return sStart.getHours() === hour;
+    });
+
+    let isAvailable = !!matchesRule && !exception && !session;
+    let blockReason: string | null = null;
+
+    if (exception) {
+      isAvailable = false;
+      blockReason = exception.reason || `Bloqueado (${exception.blockType})`;
+    } else if (!matchesRule) {
+      isAvailable = false;
+      blockReason = 'Fora do horário de expediente';
+    }
+
+    slots.push({
+      timeSlot: timeSlotStr,
+      startAt: slotStart.toISOString(),
+      endAt: slotEnd.toISOString(),
+      isAvailable,
+      blockReason,
+      session: session
+        ? {
+            id: session.id,
+            sessionNumber: session.sessionNumber,
+            patientName: session.patient.fullName,
+            patientEmail: session.patient.email,
+            modality: session.modality,
+            status: session.status,
+            serviceAreaName: session.serviceArea?.name || null,
+          }
+        : null,
+    });
+  }
+
+  // Filter by modality if requested
+  const filteredSlots = query.modality && query.modality !== 'ALL'
+    ? slots.filter((s) => !s.session || s.session.modality === query.modality)
+    : slots;
+
+  return {
+    date: query.date,
+    slots: filteredSlots,
+    totalBooked: sessions.length,
+    totalAvailable: slots.filter((s) => s.isAvailable).length,
+  };
+}
+
+/**
+ * Creates a new clinical session booking from the Agenda.
+ */
+export async function createBooking(data: {
+  patientUserId: string;
+  serviceAreaId?: string;
+  modality: SessionModality;
+  scheduledStartAt: Date | string;
+  scheduledEndAt: Date | string;
+  createdByUserId: string;
+}) {
+  // Fetch psychologist admin
+  const psychologist = await prisma.user.findFirst({
+    where: { role: UserRole.ADMIN },
+    select: { id: true },
+  });
+
+  if (!psychologist) {
+    throw new Error('Psicólogo administrador não encontrado.');
+  }
+
+  const startD = new Date(data.scheduledStartAt);
+  const endD = new Date(data.scheduledEndAt);
+
+  // Check overlap with existing confirmed/in-progress/requested sessions
+  const overlap = await prisma.session.findFirst({
+    where: {
+      psychologistUserId: psychologist.id,
+      status: { in: [SessionStatus.REQUESTED, SessionStatus.CONFIRMED, SessionStatus.IN_PROGRESS] },
+      OR: [
+        {
+          scheduledStartAt: { lte: startD },
+          scheduledEndAt: { gt: startD },
+        },
+        {
+          scheduledStartAt: { lt: endD },
+          scheduledEndAt: { gte: endD },
+        },
+      ],
+    },
+  });
+
+  if (overlap) {
+    throw new Error('Já existe uma consulta agendada para o horário selecionado.');
+  }
+
+  const session = await prisma.session.create({
+    data: {
+      patientUserId: data.patientUserId,
+      psychologistUserId: psychologist.id,
+      serviceAreaId: data.serviceAreaId || null,
+      modality: data.modality,
+      status: SessionStatus.CONFIRMED, // Created directly by admin -> CONFIRMED
+      scheduledStartAt: startD,
+      scheduledEndAt: endD,
+      confirmedAt: new Date(),
+      createdByUserId: data.createdByUserId,
+      statusHistory: {
+        create: {
+          fromStatus: null,
+          toStatus: SessionStatus.CONFIRMED,
+          changedByUserId: data.createdByUserId,
+          reason: 'Consulta agendada diretamente pelo consultório',
+        },
+      },
+    },
+    include: {
+      patient: true,
+      serviceArea: true,
+    },
+  });
+
+  return {
+    id: session.id,
+    sessionNumber: session.sessionNumber,
+    patientName: session.patient.fullName,
+    scheduledStartAt: session.scheduledStartAt.toISOString(),
+    status: session.status,
+  };
+}

@@ -4,12 +4,15 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:neon": "next dev --env-file .env.production",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
+    "db:push:neon": "node --env-file=.env.production ./node_modules/.bin/prisma db push",
     "db:studio": "prisma studio",
+    "db:studio:neon": "node --env-file=.env.production ./node_modules/.bin/prisma studio",
     "db:seed": "prisma db seed"
   },
   "prisma": {

@@ -168,13 +168,18 @@ export async function registerUser(
  * Returns null if the user doesn't exist or is not ACTIVE.
  */
 export async function getUserById(userId: string): Promise<PublicUser | null> {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
+  try {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
 
-  if (!user || user.status !== UserStatus.ACTIVE) {
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      return null;
+    }
+
+    return sanitizeUser(user);
+  } catch (error) {
+    console.error('Error fetching user by id:', error);
     return null;
   }
-
-  return sanitizeUser(user);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

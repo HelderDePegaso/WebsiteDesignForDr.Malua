@@ -4,21 +4,26 @@ import { verifyAuthToken } from '@/lib/auth/jwt';
 import { getUserById } from '@/lib/auth/service';
 
 export async function GET() {
-  const token = await getAuthCookie();
+  try {
+    const token = await getAuthCookie();
 
-  if (!token) {
+    if (!token) {
+      return NextResponse.json({ user: null }, { status: 401 });
+    }
+
+    const payload = await verifyAuthToken(token);
+    if (!payload || !payload.sub) {
+      return NextResponse.json({ user: null }, { status: 401 });
+    }
+
+    const user = await getUserById(payload.sub);
+    if (!user) {
+      return NextResponse.json({ user: null }, { status: 401 });
+    }
+
+    return NextResponse.json({ user });
+  } catch (error) {
+    console.error('Error in /api/auth/me:', error);
     return NextResponse.json({ user: null }, { status: 401 });
   }
-
-  const payload = await verifyAuthToken(token);
-  if (!payload || !payload.sub) {
-    return NextResponse.json({ user: null }, { status: 401 });
-  }
-
-  const user = await getUserById(payload.sub);
-  if (!user) {
-    return NextResponse.json({ user: null }, { status: 401 });
-  }
-
-  return NextResponse.json({ user });
 }

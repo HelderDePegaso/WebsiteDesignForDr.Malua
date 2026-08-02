@@ -1,0 +1,71 @@
+import { NextRequest, NextResponse } from 'next/server';
+import prisma from '@/lib/prisma';
+import { getAuthCookie } from '@/lib/auth/cookies';
+import { verifyAuthToken } from '@/lib/auth/jwt';
+import { SessionModality, SessionStatus, UserRole } from '@prisma/client';
+
+export async function GET(req: NextRequest) {
+  try {
+    const token = await getAuthCookie();
+    if (!token) return NextResponse.json({ message: 'Não autorizado' }, { status: 401 });
+    const payload = await verifyAuthToken(token);
+    if (!payload || payload.role !== 'ADMIN') return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
+
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+    const onlineSessions = await prisma.session.findMany({
+      where: {
+        modality: SessionModality.ONLINE,
+        scheduledStartAt: { gte: startOfToday, lte: endOfToday },
+        status: {
+          in: [SessionStatus.CONFIRMED, SessionStatus.IN_PROGRESS, SessionStatus.REQUESTED],
+        },
+      },
+      include: {
+        patient: { select: { fullName: true, email: true } },
+      },
+      orderBy: { scheduledStartAt: 'asc' },
+    });
+
+    // Psychologist info
+    const psychologist = await prisma.user.findFirst({
+      where: { role: UserRole.ADMIN },
+      include: { psychologistProfile: true },
+    });
+
+    const queue = onlineSessions.map((s) => {
+      const startTime = new Date(s.scheduledStartAt);
+      const isNow = s.status === SessionStatus.IN_PROGRESS ||
+        (startTime <= now && new Date(s.scheduledEndAt) >= now);
+
+      return {
+        id: s.id,
+        sessionNumber: s.sessionNumber,
+        patientName: s.patient.fullName,
+        patientEmail: s.patient.email,
+        scheduledStartAt: s.scheduledStartAt.toISOString(),
+        scheduledEndAt: s.scheduledEndAt.toISOString(),
+        status: s.status,
+        isNow,
+        formattedTime: startTime.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }),
+      };
+    });
+
+    const roomId = `DR-MALUA-${process.env.NEXT_PUBLIC_APP_URL ? 'PROD' : 'DEV'}-ROOM`;
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        queue,
+        psychologistName: psychologist?.fullName || 'Dr. José Malua',
+        roomId,
+        totalOnlineToday: onlineSessions.length,
+      },
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Erro ao carregar fila online';
+    return NextResponse.json({ success: false, message }, { status: 500 });
+  }
+}
