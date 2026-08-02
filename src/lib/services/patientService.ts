@@ -1,5 +1,19 @@
 import prisma from '@/lib/prisma';
-import { UserRole, UserStatus, Prisma } from '@prisma/client';
+import { UserRole, UserStatus, Gender, PatientOnboardingStatus, Prisma } from '@prisma/client';
+import bcrypt from 'bcryptjs';
+
+export interface CreatePatientInput {
+  fullName: string;
+  email: string;
+  phone?: string;
+  password?: string;          // if empty, auto-generated
+  birthDate?: string;         // ISO date string YYYY-MM-DD
+  gender?: Gender;
+  address?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  onboardingStatus?: PatientOnboardingStatus;
+}
 
 export interface PatientListQuery {
   search?: string;
@@ -156,5 +170,70 @@ export async function getPatientById(patientId: string) {
       sizeBytes: Number(d.sizeBytes),
       createdAt: d.createdAt.toISOString(),
     })),
+  };
+}
+
+/**
+ * Generates the next sequential patient code (PAT-XXXX).
+ */
+async function generateNextPatientCode(): Promise<string> {
+  const last = await prisma.patientProfile.findFirst({
+    where: { patientCode: { startsWith: 'PAT-' } },
+    orderBy: { patientCode: 'desc' },
+    select: { patientCode: true },
+  });
+
+  if (!last?.patientCode) return 'PAT-0001';
+
+  const num = parseInt(last.patientCode.replace('PAT-', ''), 10);
+  return `PAT-${String(num + 1).padStart(4, '0')}`;
+}
+
+/**
+ * Creates a new patient user with a profile.
+ * Returns the created patient public data.
+ */
+export async function createPatient(input: CreatePatientInput) {
+  // Validate email uniqueness
+  const existing = await prisma.user.findUnique({ where: { email: input.email } });
+  if (existing) throw new Error(`Já existe um utilizador com o e-mail "${input.email}".`);
+
+  const patientCode = await generateNextPatientCode();
+  const rawPassword = input.password?.trim() || Math.random().toString(36).slice(-10) + 'A1!';
+  const passwordHash = await bcrypt.hash(rawPassword, 10);
+
+  const patient = await prisma.user.create({
+    data: {
+      fullName: input.fullName.trim(),
+      email: input.email.trim().toLowerCase(),
+      phone: input.phone?.trim() || null,
+      passwordHash,
+      role: UserRole.PATIENT,
+      status: UserStatus.ACTIVE,
+      gender: input.gender || null,
+      birthDate: input.birthDate ? new Date(input.birthDate) : null,
+
+      patientProfile: {
+        create: {
+          patientCode,
+          address: input.address?.trim() || null,
+          emergencyContactName: input.emergencyContactName?.trim() || null,
+          emergencyContactPhone: input.emergencyContactPhone?.trim() || null,
+          onboardingStatus: input.onboardingStatus || PatientOnboardingStatus.PENDING,
+        },
+      },
+    },
+    include: { patientProfile: true },
+  });
+
+  return {
+    id: patient.id,
+    patientCode,
+    fullName: patient.fullName,
+    email: patient.email,
+    phone: patient.phone,
+    status: patient.status,
+    temporaryPassword: !input.password?.trim() ? rawPassword : undefined,
+    createdAt: patient.createdAt.toISOString(),
   };
 }

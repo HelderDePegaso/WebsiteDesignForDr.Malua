@@ -38,7 +38,7 @@ Write-Header "DEPLOY & MIGRAÇÃO DA BASE DE DADOS NEON (DR. JOSÉ MALUA)"
 # -----------------------------------------------------------------------------
 Write-Step "A configurar a ligação remota ao Neon PostgreSQL..."
 
-$env:DATABASE_URL = "postgresql://neondb_owner:npg_1UhM6OXZQHfC@ep-orange-pond-ay540jjw-pooler.c-5.us-east-2.aws.neon.tech/dr_malua_db?sslmode=require&channel_binding=require"
+$env:DATABASE_URL = "postgresql://neondb_owner:npg_1UhM6OXZQHfC@ep-orange-pond-ay540jjw-pooler.c-5.us-east-2.aws.neon.tech/dr_malua_db?sslmode=require"
 $env:DIRECT_URL   = "postgresql://neondb_owner:npg_1UhM6OXZQHfC@ep-orange-pond-ay540jjw.c-5.us-east-2.aws.neon.tech/dr_malua_db?sslmode=require"
 
 Write-Success "Variáveis de ambiente do Neon ativas no processo atual."

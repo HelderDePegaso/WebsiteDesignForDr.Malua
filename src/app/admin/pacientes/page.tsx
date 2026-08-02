@@ -4,9 +4,10 @@ import React, { useState, useCallback } from 'react';
 import {
   Users, Search, Phone, Mail, FileText, Calendar, Plus,
   ChevronRight, Loader2, WifiOff, Filter, X, ChevronLeft,
-  AlertCircle, Shield, Stethoscope, Clock,
+  AlertCircle, Shield, Stethoscope, Clock, CheckCircle2,
+  User, Lock, MapPin, HeartPulse, Eye, EyeOff, Copy,
 } from 'lucide-react';
-import { useFetch } from '@/hooks/useFetch';
+import { useFetch, useMutation } from '@/hooks/useFetch';
 import { SessionStatus, SessionModality, UserStatus } from '@prisma/client';
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -58,6 +59,27 @@ interface PatientsResponse {
   pagination: { totalItems: number; totalPages: number; currentPage: number; limit: number };
 }
 
+interface CreatePatientForm {
+  fullName: string;
+  email: string;
+  phone: string;
+  password: string;
+  birthDate: string;
+  gender: string;
+  address: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  onboardingStatus: string;
+}
+
+interface CreatedPatientResult {
+  id: string;
+  patientCode: string;
+  fullName: string;
+  email: string;
+  temporaryPassword?: string;
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 const STATUS_LABELS: Record<UserStatus, string> = {
@@ -85,6 +107,13 @@ const SESSION_STATUS_COLORS: Record<SessionStatus, string> = {
   CANCELLED: 'bg-red-500/10 text-red-700',
   NO_SHOW: 'bg-purple-500/10 text-purple-700',
   RESCHEDULED: 'bg-orange-500/10 text-orange-700',
+};
+
+const GENDER_LABELS: Record<string, string> = {
+  MALE: 'Masculino',
+  FEMALE: 'Feminino',
+  OTHER: 'Outro',
+  PREFER_NOT_TO_SAY: 'Prefiro não dizer',
 };
 
 function formatDate(iso: string) {
@@ -170,6 +199,8 @@ function PatientDetailModal({ patientId, onClose }: { patientId: string; onClose
                       { icon: Phone, label: 'Telefone', value: patient.phone || '—' },
                       { icon: Calendar, label: 'Data de Nascimento', value: patient.birthDate ? formatDate(patient.birthDate) : '—' },
                       { icon: Shield, label: 'Estado', value: STATUS_LABELS[patient.status] },
+                      { icon: User, label: 'Género', value: patient.gender ? (GENDER_LABELS[patient.gender] || patient.gender) : '—' },
+                      { icon: Stethoscope, label: 'Onboarding', value: patient.onboardingStatus || '—' },
                     ].map(({ icon: Icon, label, value }) => (
                       <div key={label} className="bg-[var(--background)] border border-[var(--border)] rounded-xl p-3 space-y-1">
                         <div className="flex items-center gap-1.5 text-[10px] text-[var(--muted-foreground)] uppercase font-semibold tracking-wider">
@@ -181,18 +212,24 @@ function PatientDetailModal({ patientId, onClose }: { patientId: string; onClose
                     ))}
                   </div>
 
-                  {(patient.emergencyContactName || patient.address) && (
-                    <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-4 space-y-2">
-                      <h4 className="text-xs font-semibold text-amber-700 uppercase tracking-wider">Contacto de Emergência</h4>
-                      {patient.emergencyContactName && <p className="text-sm font-medium text-[var(--foreground)]">{patient.emergencyContactName}</p>}
-                      {patient.emergencyContactPhone && <p className="text-xs text-[var(--muted-foreground)]">{patient.emergencyContactPhone}</p>}
+                  {patient.address && (
+                    <div className="bg-[var(--background)] border border-[var(--border)] rounded-xl p-3">
+                      <div className="flex items-center gap-1.5 text-[10px] text-[var(--muted-foreground)] uppercase font-semibold tracking-wider mb-1">
+                        <MapPin className="w-3 h-3" />Morada
+                      </div>
+                      <p className="text-xs text-[var(--foreground)]">{patient.address}</p>
                     </div>
                   )}
 
-                  <div className="bg-[var(--secondary)]/30 rounded-xl p-4">
-                    <p className="text-[10px] text-[var(--muted-foreground)] uppercase font-semibold tracking-wider">Registado em</p>
-                    <p className="text-sm font-medium text-[var(--foreground)] mt-1">{formatDate(patient.createdAt)}</p>
-                  </div>
+                  {(patient.emergencyContactName || patient.emergencyContactPhone) && (
+                    <div className="bg-red-500/5 border border-red-500/20 rounded-xl p-3">
+                      <div className="flex items-center gap-1.5 text-[10px] text-red-600 uppercase font-semibold tracking-wider mb-2">
+                        <HeartPulse className="w-3 h-3" />Contacto de Emergência
+                      </div>
+                      <p className="text-xs font-semibold text-[var(--foreground)]">{patient.emergencyContactName || '—'}</p>
+                      <p className="text-xs text-[var(--muted-foreground)]">{patient.emergencyContactPhone || '—'}</p>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -200,42 +237,28 @@ function PatientDetailModal({ patientId, onClose }: { patientId: string; onClose
               {activeTab === 'sessions' && (
                 <div className="space-y-3">
                   {patient.sessions.length === 0 ? (
-                    <div className="py-12 text-center">
-                      <Stethoscope className="w-10 h-10 text-[var(--muted-foreground)]/40 mx-auto mb-3" />
-                      <p className="text-sm font-medium text-[var(--muted-foreground)]">Sem sessões registadas</p>
+                    <div className="text-center py-10 text-[var(--muted-foreground)] text-sm">
+                      <FileText className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                      <p>Sem sessões registadas</p>
                     </div>
                   ) : (
                     patient.sessions.map((s) => (
                       <div key={s.id} className="bg-[var(--background)] border border-[var(--border)] rounded-xl p-4 space-y-2">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-bold text-[var(--primary)]">Sessão #{s.sessionNumber}</span>
-                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${SESSION_STATUS_COLORS[s.status]}`}>
+                          <span className="text-xs font-mono text-[var(--muted-foreground)]">#{s.sessionNumber}</span>
+                          <span className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full ${SESSION_STATUS_COLORS[s.status]}`}>
                             {SESSION_STATUS_LABELS[s.status]}
                           </span>
                         </div>
-                        <p className="text-xs text-[var(--muted-foreground)]">
-                          {new Date(s.scheduledStartAt).toLocaleString('pt-PT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                          {s.serviceAreaName && ` · ${s.serviceAreaName}`}
-                        </p>
+                        <div className="flex flex-wrap gap-3 text-xs text-[var(--muted-foreground)]">
+                          <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />{formatDate(s.scheduledStartAt)}</span>
+                          {s.serviceAreaName && <span className="flex items-center gap-1"><Stethoscope className="w-3 h-3" />{s.serviceAreaName}</span>}
+                          <span className="flex items-center gap-1">{s.modality === 'ONLINE' ? '🌐 Online' : '🏢 Presencial'}</span>
+                        </div>
                         {s.notes.length > 0 && (
-                          <p className="text-[11px] text-[var(--muted-foreground)] line-clamp-2 bg-[var(--card)] rounded-lg p-2 border border-[var(--border)]">
+                          <p className="text-[11px] text-[var(--muted-foreground)] italic line-clamp-2 bg-[var(--secondary)]/40 p-2 rounded-lg">
                             {s.notes[0].content}
                           </p>
-                        )}
-                        {s.documents.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {s.documents.map((d) => (
-                              <a
-                                key={d.id}
-                                href={`/api/documents/${d.id}/download`}
-                                download={d.fileName}
-                                className="inline-flex items-center gap-1 px-2 py-1 bg-[var(--primary)]/10 text-[var(--primary)] text-[10px] rounded-lg hover:bg-[var(--primary)]/20 transition-colors"
-                              >
-                                <FileText className="w-3 h-3" />
-                                {d.fileName}
-                              </a>
-                            ))}
-                          </div>
                         )}
                       </div>
                     ))
@@ -247,30 +270,26 @@ function PatientDetailModal({ patientId, onClose }: { patientId: string; onClose
               {activeTab === 'documents' && (
                 <div className="space-y-2">
                   {patient.documents.length === 0 ? (
-                    <div className="py-12 text-center">
-                      <FileText className="w-10 h-10 text-[var(--muted-foreground)]/40 mx-auto mb-3" />
-                      <p className="text-sm font-medium text-[var(--muted-foreground)]">Sem documentos associados</p>
+                    <div className="text-center py-10 text-[var(--muted-foreground)] text-sm">
+                      <FileText className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                      <p>Sem documentos carregados</p>
                     </div>
                   ) : (
                     patient.documents.map((d) => (
-                      <div key={d.id} className="flex items-center justify-between bg-[var(--background)] border border-[var(--border)] rounded-xl p-3">
-                        <div className="flex items-center gap-3">
-                          <div className="w-8 h-8 rounded-lg bg-[var(--primary)]/10 text-[var(--primary)] flex items-center justify-center">
-                            <FileText className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <p className="text-xs font-semibold text-[var(--foreground)] truncate max-w-[200px]">{d.fileName}</p>
-                            <p className="text-[10px] text-[var(--muted-foreground)]">{formatBytes(d.sizeBytes)} · {formatDate(d.createdAt)}</p>
-                          </div>
+                      <a
+                        key={d.id}
+                        href={`/api/documents/${d.id}/download`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-3 p-3 bg-[var(--background)] border border-[var(--border)] rounded-xl hover:border-[var(--primary)]/50 transition-colors group"
+                      >
+                        <FileText className="w-5 h-5 text-[var(--primary)] shrink-0" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-medium text-[var(--foreground)] truncate">{d.fileName}</p>
+                          <p className="text-[10px] text-[var(--muted-foreground)]">{formatBytes(d.sizeBytes)} · {formatDate(d.createdAt)}</p>
                         </div>
-                        <a
-                          href={`/api/documents/${d.id}/download`}
-                          download={d.fileName}
-                          className="px-3 py-1.5 bg-[var(--primary)] text-white text-[10px] font-semibold rounded-lg hover:opacity-90 transition-opacity"
-                        >
-                          Descarregar
-                        </a>
-                      </div>
+                        <ChevronRight className="w-4 h-4 text-[var(--muted-foreground)] group-hover:text-[var(--primary)] transition-colors" />
+                      </a>
                     ))
                   )}
                 </div>
@@ -283,6 +302,358 @@ function PatientDetailModal({ patientId, onClose }: { patientId: string; onClose
   );
 }
 
+// ── Register Patient Modal ────────────────────────────────────────────────
+
+function RegisterPatientModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+  const [step, setStep] = useState<'form' | 'success'>('form');
+  const [createdPatient, setCreatedPatient] = useState<CreatedPatientResult | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const [form, setForm] = useState<CreatePatientForm>({
+    fullName: '',
+    email: '',
+    phone: '',
+    password: '',
+    birthDate: '',
+    gender: '',
+    address: '',
+    emergencyContactName: '',
+    emergencyContactPhone: '',
+    onboardingStatus: 'PENDING',
+  });
+
+  const { mutate, loading } = useMutation<CreatePatientForm, CreatedPatientResult>();
+
+  const handleChange = (field: keyof CreatePatientForm, value: string) => {
+    setForm((prev) => ({ ...prev, [field]: value }));
+    setFormError(null);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    if (!form.fullName.trim()) { setFormError('O nome completo é obrigatório.'); return; }
+    if (!form.email.trim()) { setFormError('O e-mail é obrigatório.'); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) { setFormError('Formato de e-mail inválido.'); return; }
+
+    const result = await mutate('/api/admin/pacientes', 'POST', {
+      fullName: form.fullName,
+      email: form.email,
+      phone: form.phone || undefined,
+      password: form.password || undefined,
+      birthDate: form.birthDate || undefined,
+      gender: form.gender || undefined,
+      address: form.address || undefined,
+      emergencyContactName: form.emergencyContactName || undefined,
+      emergencyContactPhone: form.emergencyContactPhone || undefined,
+      onboardingStatus: form.onboardingStatus || undefined,
+    } as unknown as CreatePatientForm);
+
+    if (result) {
+      setCreatedPatient(result);
+      setStep('success');
+      onSuccess();
+    }
+  };
+
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const inputClass = "w-full px-3 py-2.5 bg-[var(--background)] border border-[var(--border)] rounded-xl text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/50 focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40 focus:border-[var(--primary)] transition-all";
+  const labelClass = "block text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-1.5";
+  const sectionClass = "border border-[var(--border)] rounded-xl p-4 space-y-4";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border)] shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center">
+              <Plus className="w-4 h-4 text-[var(--primary)]" />
+            </div>
+            <div>
+              <h2 className="text-base font-serif font-bold text-[var(--foreground)]">Registar Novo Paciente</h2>
+              <p className="text-[11px] text-[var(--muted-foreground)]">Cria uma conta e ficha clínica para o paciente</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="p-2 rounded-xl hover:bg-[var(--secondary)] transition-colors">
+            <X className="w-5 h-5 text-[var(--muted-foreground)]" />
+          </button>
+        </div>
+
+        {/* Step: Form */}
+        {step === 'form' && (
+          <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
+            <div className="p-6 space-y-5">
+
+              {/* Error Banner */}
+              {formError && (
+                <div className="flex items-center gap-3 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-700 text-sm">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
+              {/* Section 1: Dados Pessoais */}
+              <div className={sectionClass}>
+                <div className="flex items-center gap-2 mb-1">
+                  <User className="w-3.5 h-3.5 text-[var(--primary)]" />
+                  <span className="text-xs font-bold text-[var(--foreground)] uppercase tracking-wider">Dados Pessoais</span>
+                </div>
+
+                <div>
+                  <label className={labelClass}>Nome Completo <span className="text-red-500">*</span></label>
+                  <input
+                    type="text"
+                    value={form.fullName}
+                    onChange={(e) => handleChange('fullName', e.target.value)}
+                    placeholder="ex: Maria João Ferreira"
+                    className={inputClass}
+                    required
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelClass}>Data de Nascimento</label>
+                    <input
+                      type="date"
+                      value={form.birthDate}
+                      onChange={(e) => handleChange('birthDate', e.target.value)}
+                      className={inputClass}
+                      max={new Date().toISOString().split('T')[0]}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Género</label>
+                    <select
+                      value={form.gender}
+                      onChange={(e) => handleChange('gender', e.target.value)}
+                      className={inputClass}
+                    >
+                      <option value="">— Selecionar —</option>
+                      <option value="MALE">Masculino</option>
+                      <option value="FEMALE">Feminino</option>
+                      <option value="OTHER">Outro</option>
+                      <option value="PREFER_NOT_TO_SAY">Prefiro não dizer</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 2: Contactos */}
+              <div className={sectionClass}>
+                <div className="flex items-center gap-2 mb-1">
+                  <Phone className="w-3.5 h-3.5 text-[var(--primary)]" />
+                  <span className="text-xs font-bold text-[var(--foreground)] uppercase tracking-wider">Contactos</span>
+                </div>
+
+                <div>
+                  <label className={labelClass}>E-mail <span className="text-red-500">*</span></label>
+                  <input
+                    type="email"
+                    value={form.email}
+                    onChange={(e) => handleChange('email', e.target.value)}
+                    placeholder="exemplo@email.com"
+                    className={inputClass}
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Telemóvel</label>
+                  <input
+                    type="tel"
+                    value={form.phone}
+                    onChange={(e) => handleChange('phone', e.target.value)}
+                    placeholder="+351 9XX XXX XXX"
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Morada</label>
+                  <input
+                    type="text"
+                    value={form.address}
+                    onChange={(e) => handleChange('address', e.target.value)}
+                    placeholder="Rua, número, código postal, cidade"
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              {/* Section 3: Emergência */}
+              <div className={sectionClass}>
+                <div className="flex items-center gap-2 mb-1">
+                  <HeartPulse className="w-3.5 h-3.5 text-red-500" />
+                  <span className="text-xs font-bold text-[var(--foreground)] uppercase tracking-wider">Contacto de Emergência</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelClass}>Nome</label>
+                    <input
+                      type="text"
+                      value={form.emergencyContactName}
+                      onChange={(e) => handleChange('emergencyContactName', e.target.value)}
+                      placeholder="Nome do contacto"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Telemóvel</label>
+                    <input
+                      type="tel"
+                      value={form.emergencyContactPhone}
+                      onChange={(e) => handleChange('emergencyContactPhone', e.target.value)}
+                      placeholder="+351 9XX XXX XXX"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 4: Acesso e Estado */}
+              <div className={sectionClass}>
+                <div className="flex items-center gap-2 mb-1">
+                  <Lock className="w-3.5 h-3.5 text-[var(--primary)]" />
+                  <span className="text-xs font-bold text-[var(--foreground)] uppercase tracking-wider">Acesso ao Portal</span>
+                </div>
+
+                <div>
+                  <label className={labelClass}>Palavra-passe inicial</label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={form.password}
+                      onChange={(e) => handleChange('password', e.target.value)}
+                      placeholder="Deixar em branco para gerar automaticamente"
+                      className={`${inputClass} pr-10`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute inset-y-0 right-3 flex items-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-[var(--muted-foreground)] mt-1">
+                    Se deixar em branco, uma palavra-passe temporária será gerada e mostrada no passo seguinte.
+                  </p>
+                </div>
+
+                <div>
+                  <label className={labelClass}>Estado de Onboarding</label>
+                  <select
+                    value={form.onboardingStatus}
+                    onChange={(e) => handleChange('onboardingStatus', e.target.value)}
+                    className={inputClass}
+                  >
+                    <option value="PENDING">Pendente (primeiro acesso)</option>
+                    <option value="ACTIVE">Ativo (onboarding completo)</option>
+                    <option value="INACTIVE">Inativo</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer Actions */}
+            <div className="px-6 py-4 border-t border-[var(--border)] bg-[var(--background)]/50 flex items-center justify-end gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2.5 rounded-xl text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] transition-all"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--primary)] text-white text-sm font-semibold shadow-md hover:opacity-90 transition-all disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+              >
+                {loading ? (
+                  <><Loader2 className="w-4 h-4 animate-spin" /><span>A registar...</span></>
+                ) : (
+                  <><Plus className="w-4 h-4" /><span>Registar Paciente</span></>
+                )}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Step: Success */}
+        {step === 'success' && createdPatient && (
+          <div className="flex-1 overflow-y-auto p-8 flex flex-col items-center justify-center text-center gap-6">
+            <div className="w-16 h-16 rounded-full bg-emerald-500/10 flex items-center justify-center">
+              <CheckCircle2 className="w-8 h-8 text-emerald-600" />
+            </div>
+            <div>
+              <h3 className="text-xl font-serif font-bold text-[var(--foreground)]">Paciente Registado!</h3>
+              <p className="text-sm text-[var(--muted-foreground)] mt-1">
+                A ficha clínica foi criada com sucesso.
+              </p>
+            </div>
+
+            {/* Patient Info Card */}
+            <div className="w-full max-w-sm bg-[var(--background)] border border-[var(--border)] rounded-2xl p-5 space-y-3 text-left">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-mono text-[var(--muted-foreground)] uppercase">{createdPatient.patientCode}</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 font-semibold">Ativo</span>
+              </div>
+              <p className="font-serif font-bold text-lg text-[var(--foreground)]">{createdPatient.fullName}</p>
+              <p className="text-sm text-[var(--muted-foreground)] flex items-center gap-2">
+                <Mail className="w-3.5 h-3.5" /> {createdPatient.email}
+              </p>
+
+              {/* Temporary password block */}
+              {createdPatient.temporaryPassword && (
+                <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20">
+                  <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+                    <Lock className="w-3 h-3" /> Palavra-passe Temporária
+                  </p>
+                  <div className="flex items-center justify-between gap-2 bg-[var(--background)] border border-[var(--border)] rounded-lg px-3 py-2">
+                    <code className="text-sm font-mono font-bold text-[var(--foreground)] tracking-wider">
+                      {createdPatient.temporaryPassword}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(createdPatient.temporaryPassword!)}
+                      className="text-[var(--muted-foreground)] hover:text-[var(--primary)] transition-colors"
+                      title="Copiar"
+                    >
+                      {copied ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-amber-700/80 mt-1.5">
+                    Anote esta palavra-passe. Não será mostrada novamente.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <button
+              onClick={onClose}
+              className="px-6 py-2.5 rounded-xl bg-[var(--primary)] text-white text-sm font-semibold shadow-md hover:opacity-90 transition-all cursor-pointer"
+            >
+              Concluir
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── Main Component ──────────────────────────────────────────────────────
 
 export default function PacientesPage() {
@@ -290,6 +661,7 @@ export default function PacientesPage() {
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'ACTIVE' | 'INACTIVE' | 'BLOCKED'>('ALL');
   const [page, setPage] = useState(1);
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
+  const [showRegisterModal, setShowRegisterModal] = useState(false);
 
   const params = new URLSearchParams({
     page: String(page),
@@ -320,6 +692,13 @@ export default function PacientesPage() {
         <PatientDetailModal patientId={selectedPatientId} onClose={() => setSelectedPatientId(null)} />
       )}
 
+      {showRegisterModal && (
+        <RegisterPatientModal
+          onClose={() => setShowRegisterModal(false)}
+          onSuccess={() => { refetch(); }}
+        />
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 shadow-xs">
         <div>
@@ -332,6 +711,13 @@ export default function PacientesPage() {
             {pagination && <span className="ml-2 font-semibold text-[var(--foreground)]">{pagination.totalItems} pacientes</span>}
           </p>
         </div>
+        <button
+          onClick={() => setShowRegisterModal(true)}
+          className="flex items-center gap-2 px-4 py-2.5 bg-[var(--primary)] text-white text-sm font-semibold rounded-xl shadow-md hover:opacity-90 transition-all cursor-pointer shrink-0"
+        >
+          <Plus className="w-4 h-4" />
+          Registar Paciente
+        </button>
       </div>
 
       {/* Filter & Search Toolbar */}
@@ -353,6 +739,7 @@ export default function PacientesPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <Filter className="w-3.5 h-3.5 text-[var(--muted-foreground)]" />
           {(['ALL', 'ACTIVE', 'INACTIVE', 'BLOCKED'] as const).map((st) => (
             <button
               key={st}
@@ -394,9 +781,17 @@ export default function PacientesPage() {
           <p className="text-base font-medium text-[var(--muted-foreground)]">
             {search ? `Sem resultados para "${search}"` : 'Nenhum paciente encontrado'}
           </p>
-          {search && (
+          {search ? (
             <button onClick={() => setSearch('')} className="mt-2 text-xs text-[var(--primary)] hover:underline">
               Limpar pesquisa
+            </button>
+          ) : (
+            <button
+              onClick={() => setShowRegisterModal(true)}
+              className="mt-4 flex items-center gap-2 px-4 py-2.5 bg-[var(--primary)] text-white text-sm font-semibold rounded-xl shadow-md hover:opacity-90 transition-all cursor-pointer mx-auto"
+            >
+              <Plus className="w-4 h-4" />
+              Registar Primeiro Paciente
             </button>
           )}
         </div>
