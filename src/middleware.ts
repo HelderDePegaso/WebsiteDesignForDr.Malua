@@ -62,9 +62,11 @@ export async function middleware(req: NextRequest) {
   }
 
   // ─── 2. Auth Pages Guard (/login, /register) ─────────────────────────────
-  // Prevent already-authenticated users from seeing login/register pages
+  // Prevent already-authenticated users from seeing login/register pages,
+  // UNLESS they are explicitly being redirected after a failed session check.
   if (pathname === '/login' || pathname === '/register') {
-    if (session) {
+    const hasRedirectOrLogout = req.nextUrl.searchParams.has('redirect') || req.nextUrl.searchParams.has('logout');
+    if (session && !hasRedirectOrLogout) {
       return NextResponse.redirect(
         new URL(session.role === 'ADMIN' ? '/admin' : '/', req.url)
       );

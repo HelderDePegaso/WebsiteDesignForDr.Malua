@@ -31,8 +31,8 @@ export default function AdminGuard({ children }: AdminGuardProps) {
     }
   }, [loading, isAuthenticated, isAdmin, router]);
 
-  // While auth state is being resolved, show a full-screen spinner
-  if (loading) {
+  // While auth is being checked or redirecting, show a full-screen spinner
+  if (loading || !isAuthenticated || !isAdmin) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--background)] gap-4">
         <div className="flex items-center gap-3 text-[var(--primary)]">
@@ -40,15 +40,10 @@ export default function AdminGuard({ children }: AdminGuardProps) {
           <Loader2 className="w-6 h-6 animate-spin text-[var(--muted-foreground)]" />
         </div>
         <p className="text-sm font-medium text-[var(--muted-foreground)]">
-          A verificar credenciais de acesso…
+          {!isAuthenticated ? 'Sessão expirada ou inválida. A redirecionar para o login…' : 'A verificar credenciais de acesso…'}
         </p>
       </div>
     );
-  }
-
-  // If not authenticated or not admin, render nothing while redirect happens
-  if (!isAuthenticated || !isAdmin) {
-    return null;
   }
 
   // Authenticated admin — render the protected content
