@@ -1,9 +1,8 @@
-import Link from "next/link";
 import Image from "next/image";
-import { ArrowRight, Calendar, Heart, Brain, Users, Shield, Scale, Building2, CheckCircle2, MessageCircle, FileText } from "lucide-react";
+import { ArrowRight, Calendar, Brain, Shield, Scale, Building2, CheckCircle2, MessageCircle } from "lucide-react";
 import ContactForm from "@/components/ContactForm";
 import FaqAccordion from "@/components/FaqAccordion";
-import prisma from "@/lib/prisma";
+import ServicesPricingSection from "@/components/ServicesPricingSection";
 
 const SPECIALTY_PILLARS = [
   {
@@ -37,17 +36,7 @@ const VALUES = [
   { title: "Integridade", desc: "Confiança cultivada com consistência técnica e moral." },
 ];
 
-function formatPrice(price: number | null): string {
-  if (price === null) return "—";
-  return new Intl.NumberFormat('pt-PT', { style: 'decimal' }).format(price) + " Kz";
-}
-
-export default async function Home() {
-  // Fetch active service areas and prices dynamically from PostgreSQL database
-  const services = await prisma.serviceArea.findMany({
-    where: { isActive: true },
-    orderBy: { displayOrder: 'asc' },
-  });
+export default function Home() {
 
   return (
     <>
@@ -202,69 +191,8 @@ export default async function Home() {
         </div>
       </section>
 
-      {/* ── TABELA DE SERVIÇOS E PREÇOS 2025 ── */}
-      <section id="precos" className="py-24 md:py-32 bg-[var(--card)] border-y border-[var(--border)]">
-        <div className="max-w-6xl mx-auto px-6 md:px-12">
-          <div className="text-center max-w-2xl mx-auto mb-16">
-            <span className="text-xs tracking-[0.2em] uppercase text-[var(--accent)] font-semibold">MALUAPSI · Tabela Oficial 2025</span>
-            <h2 className="font-[family-name:var(--font-fraunces)] font-light text-3xl md:text-4xl text-[var(--primary)] mt-3 mb-4">
-              Tabela de Serviços e Preços (Kz)
-            </h2>
-            <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-              Todos os valores expressos em Kwanzas (Kz). Confidencialidade e sigilo profissional garantidos em todos os serviços.
-            </p>
-          </div>
-
-          <div className="bg-[var(--background)] border border-[var(--border)] rounded-2xl overflow-hidden shadow-md">
-            <div className="divide-y divide-[var(--border)]">
-              {services.length === 0 ? (
-                <div className="p-8 text-center text-[var(--muted-foreground)] text-xs">
-                  Sem serviços de momento. Por favor contacte o consultório.
-                </div>
-              ) : (
-                services.map((item, idx) => (
-                  <div key={item.id} className="p-5 md:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hover:bg-[var(--secondary)]/30 transition-colors">
-                    <div className="flex items-start gap-4">
-                      <span className="text-xs font-mono font-bold text-[var(--accent)] bg-[var(--primary)]/5 px-2.5 py-1 rounded-md">
-                        {String(idx + 1).padStart(2, '0')}
-                      </span>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="text-sm font-bold text-[var(--foreground)]">{item.name}</h3>
-                          {item.tag && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300">
-                              {item.tag}
-                            </span>
-                          )}
-                        </div>
-                        {item.description && <p className="text-xs text-[var(--muted-foreground)] mt-0.5">{item.description}</p>}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-6 self-end md:self-auto shrink-0 border-t md:border-t-0 border-[var(--border)] pt-3 md:pt-0 w-full md:w-auto justify-between md:justify-end">
-                      {item.duration && (
-                        <span className="text-xs font-mono text-[var(--muted-foreground)] bg-[var(--card)] px-3 py-1 rounded-lg border border-[var(--border)]">
-                          {item.duration}
-                        </span>
-                      )}
-                      <span className="text-base font-serif font-bold text-[var(--primary)]">
-                        {formatPrice(item.priceKz)}
-                      </span>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-
-          <div className="mt-8 p-4 rounded-xl bg-[var(--secondary)] border border-[var(--border)] flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--muted-foreground)]">
-            <p>• Preços sujeitos a atualização. Pacotes especiais disponíveis mediante consulta prévia.</p>
-            <a href="#contacto" className="font-semibold text-[var(--primary)] hover:underline shrink-0">
-              Solicitar Orçamento / Informações →
-            </a>
-          </div>
-        </div>
-      </section>
+      {/* ── TABELA DE SERVIÇOS E PREÇOS — Componente client que consome /api/services ── */}
+      <ServicesPricingSection />
 
       {/* ── VALORES ── */}
       <section className="py-24 md:py-32 bg-[var(--primary)] text-[var(--primary-foreground)]">
