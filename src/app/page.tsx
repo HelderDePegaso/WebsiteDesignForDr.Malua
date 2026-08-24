@@ -3,19 +3,7 @@ import Image from "next/image";
 import { ArrowRight, Calendar, Heart, Brain, Users, Shield, Scale, Building2, CheckCircle2, MessageCircle, FileText } from "lucide-react";
 import ContactForm from "@/components/ContactForm";
 import FaqAccordion from "@/components/FaqAccordion";
-
-const SERVICES_PRICING = [
-  { num: "01", name: "Consulta de Avaliação Inicial", desc: "Primeira sessão de diagnóstico e orientação clínica", duration: "60 min", price: "23.000 Kz", tag: null },
-  { num: "02", name: "Consulta Individual — Adultos", desc: "Acompanhamento psicológico contínuo para adultos (TCC e Terapia do Esquema)", duration: "50 min", price: "165.500 Kz", tag: "★ Serviço Mais Solicitado" },
-  { num: "03", name: "Consulta Individual — Crianças/Adolescentes", desc: "Sessões adaptadas ao desenvolvimento infanto-juvenil e orientação parental", duration: "50 min", price: "18.000 Kz", tag: null },
-  { num: "04", name: "Consulta de Casal", desc: "Terapia focada na comunicação, resolução de conflitos e dinâmica conjugal", duration: "60 min", price: "24.000 Kz", tag: null },
-  { num: "05", name: "Terapia Familiar", desc: "Intervenção sistémica com membros do núcleo familiar", duration: "75 min", price: "23.000 Kz", tag: null },
-  { num: "06", name: "Sessão de Grupo Terapêutico", desc: "Espaço de partilha e crescimento em grupo orientado", duration: "90 min", price: "18.000 Kz", tag: null },
-  { num: "07", name: "Avaliação Psicológica Completa", desc: "Diagnóstico com instrumentos psicométricos validados", duration: "Variável", price: "28.000 Kz", tag: null },
-  { num: "08", name: "Relatório Psicológico / Parecer Técnico", desc: "Documento clínico para fins institucionais ou periciais legais", duration: "—", price: "22.000 Kz", tag: null },
-  { num: "09", name: "Consulta Online", desc: "Sessão individual via plataforma digital segura (para todo o país e diáspora)", duration: "50 min", price: "20.000 Kz", tag: null },
-  { num: "10", name: "Acompanhamento Psicológico Empresarial", desc: "Suporte psicológico organizacional e programas de saúde mental", duration: "60 min", price: "160.000 Kz", tag: null },
-];
+import prisma from "@/lib/prisma";
 
 const SPECIALTY_PILLARS = [
   {
@@ -49,7 +37,18 @@ const VALUES = [
   { title: "Integridade", desc: "Confiança cultivada com consistência técnica e moral." },
 ];
 
-export default function Home() {
+function formatPrice(price: number | null): string {
+  if (price === null) return "—";
+  return new Intl.NumberFormat('pt-PT', { style: 'decimal' }).format(price) + " Kz";
+}
+
+export default async function Home() {
+  // Fetch active service areas and prices dynamically from PostgreSQL database
+  const services = await prisma.serviceArea.findMany({
+    where: { isActive: true },
+    orderBy: { displayOrder: 'asc' },
+  });
+
   return (
     <>
       {/* ── HERO ── */}
@@ -218,35 +217,43 @@ export default function Home() {
 
           <div className="bg-[var(--background)] border border-[var(--border)] rounded-2xl overflow-hidden shadow-md">
             <div className="divide-y divide-[var(--border)]">
-              {SERVICES_PRICING.map((item) => (
-                <div key={item.num} className="p-5 md:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hover:bg-[var(--secondary)]/30 transition-colors">
-                  <div className="flex items-start gap-4">
-                    <span className="text-xs font-mono font-bold text-[var(--accent)] bg-[var(--primary)]/5 px-2.5 py-1 rounded-md">
-                      {item.num}
-                    </span>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-bold text-[var(--foreground)]">{item.name}</h3>
-                        {item.tag && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300">
-                            {item.tag}
-                          </span>
-                        )}
+              {services.length === 0 ? (
+                <div className="p-8 text-center text-[var(--muted-foreground)] text-xs">
+                  Sem serviços de momento. Por favor contacte o consultório.
+                </div>
+              ) : (
+                services.map((item, idx) => (
+                  <div key={item.id} className="p-5 md:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hover:bg-[var(--secondary)]/30 transition-colors">
+                    <div className="flex items-start gap-4">
+                      <span className="text-xs font-mono font-bold text-[var(--accent)] bg-[var(--primary)]/5 px-2.5 py-1 rounded-md">
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-sm font-bold text-[var(--foreground)]">{item.name}</h3>
+                          {item.tag && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                              {item.tag}
+                            </span>
+                          )}
+                        </div>
+                        {item.description && <p className="text-xs text-[var(--muted-foreground)] mt-0.5">{item.description}</p>}
                       </div>
-                      <p className="text-xs text-[var(--muted-foreground)] mt-0.5">{item.desc}</p>
+                    </div>
+
+                    <div className="flex items-center gap-6 self-end md:self-auto shrink-0 border-t md:border-t-0 border-[var(--border)] pt-3 md:pt-0 w-full md:w-auto justify-between md:justify-end">
+                      {item.duration && (
+                        <span className="text-xs font-mono text-[var(--muted-foreground)] bg-[var(--card)] px-3 py-1 rounded-lg border border-[var(--border)]">
+                          {item.duration}
+                        </span>
+                      )}
+                      <span className="text-base font-serif font-bold text-[var(--primary)]">
+                        {formatPrice(item.priceKz)}
+                      </span>
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-6 self-end md:self-auto shrink-0 border-t md:border-t-0 border-[var(--border)] pt-3 md:pt-0 w-full md:w-auto justify-between md:justify-end">
-                    <span className="text-xs font-mono text-[var(--muted-foreground)] bg-[var(--card)] px-3 py-1 rounded-lg border border-[var(--border)]">
-                      {item.duration}
-                    </span>
-                    <span className="text-base font-serif font-bold text-[var(--primary)]">
-                      {item.price}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
 
