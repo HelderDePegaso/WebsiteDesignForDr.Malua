@@ -371,6 +371,30 @@ model Notification {
 }
 
 // ============================================================
+// CONTENT & PUBLICATIONS DOMAIN
+// ============================================================
+
+/// Clinical articles, essays, and public resources published by Dr. José Malua.
+model Article {
+  id          String   @id @default(uuid()) @db.Uuid
+  slug        String   @unique
+  title       String
+  subtitle    String?
+  category    String
+  readTimeMin Int      @default(5)
+  imageUrl    String?
+  summary     String   @db.Text
+  content     String   @db.Text
+  isFeatured  Boolean  @default(false)
+  isPublished Boolean  @default(true)
+  viewsCount  Int      @default(0)
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  updatedAt   DateTime @updatedAt @db.Timestamptz
+
+  @@map("articles")
+}
+
+// ============================================================
 // FUTURE EXPANSION STUBS
 // ============================================================
 // The following domains are NOT yet implemented but the schema

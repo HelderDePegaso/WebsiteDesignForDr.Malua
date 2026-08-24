@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { ARTIGOS } from "@/lib/artigos";
 import ArtigosClient from "@/components/ArtigosClient";
 
 export const metadata: Metadata = {
@@ -8,6 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function ArtigosPage() {
-  const destaque = ARTIGOS.find((a) => a.destaque);
-  return <ArtigosClient destaque={destaque} />;
+  return <ArtigosClient />;
 }
