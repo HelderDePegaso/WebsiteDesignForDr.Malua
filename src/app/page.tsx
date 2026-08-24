@@ -1,8 +1,9 @@
 import Image from "next/image";
-import { ArrowRight, Calendar, Brain, Shield, Scale, Building2, CheckCircle2, MessageCircle } from "lucide-react";
+import { ArrowRight, Calendar, Brain, Shield, Scale, Building2, MessageCircle } from "lucide-react";
 import ContactForm from "@/components/ContactForm";
 import FaqAccordion from "@/components/FaqAccordion";
 import ServicesPricingSection from "@/components/ServicesPricingSection";
+import { AboutTextColumn, ContactInfoColumn, OppBadge } from "@/components/PublicProfileAbout";
 
 const SPECIALTY_PILLARS = [
   {
@@ -98,10 +99,11 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ── SOBRE ── */}
+      {/* ── SOBRE — texto dinâmico da BD via /api/profile ── */}
       <section id="sobre" className="py-24 md:py-32 bg-[var(--card)] border-y border-[var(--border)]">
         <div className="max-w-6xl mx-auto px-6 md:px-12">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-12 md:gap-16 items-center">
+            {/* Foto — estática, Server Component */}
             <div className="md:col-span-5 relative">
               <div className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-[var(--secondary)] shadow-xl border border-[var(--border)]">
                 <Image
@@ -111,50 +113,12 @@ export default function Home() {
                   className="object-cover"
                 />
               </div>
-              <div className="absolute -bottom-5 -right-5 bg-[var(--primary)] text-[var(--primary-foreground)] p-5 rounded-2xl shadow-lg hidden md:block border border-[var(--border)]">
-                <div className="font-[family-name:var(--font-fraunces)] text-2xl font-bold">OPP Nº 002325</div>
-                <div className="text-xs leading-tight mt-0.5 text-white/80">Ordem dos Psicólogos<br />Perito Judicial</div>
-              </div>
+              {/* Cédula OPP dinâmica */}
+              <OppBadge />
             </div>
 
-            <div className="md:col-span-7">
-              <span className="text-xs tracking-[0.2em] uppercase text-[var(--accent)] font-semibold">Sobre mim</span>
-              <h2 className="font-[family-name:var(--font-fraunces)] font-light text-3xl md:text-4xl lg:text-5xl text-[var(--primary)] mt-3 mb-6 leading-tight">
-                Por detrás de cada comportamento existe uma história.
-              </h2>
-
-              <blockquote className="border-l-4 border-[var(--accent)] pl-4 italic text-sm text-[var(--foreground)] mb-6">
-                &ldquo;Cresci a observar pessoas. A perceber que por detrás de cada comportamento existe uma história, e que por detrás de cada história existe um ser humano que merece ser compreendido, não julgado.&rdquo;
-              </blockquote>
-
-              <p className="text-sm text-[var(--muted-foreground)] leading-relaxed mb-4">
-                Sou o <b>Dr. José Domingos Malua</b>, psicólogo clínico, criminal, jurídico e forense, sediado em Luanda, Angola. Ao longo da minha trajetória profissional, tenho dedicado o meu trabalho a ajudar pessoas a compreenderem-se, a curarem-se e a relacionarem-se de forma mais saudável consigo mesmas, com as suas famílias e com a sociedade.
-              </p>
-
-              <p className="text-sm text-[var(--muted-foreground)] leading-relaxed mb-6">
-                A minha prática clínica apoia-se na <b>Terapia do Esquema</b> e na <b>Terapia Cognitivo-Comportamental (TCC)</b> para trabalhar padrões emocionais enraizados desde a infância. Além disso, como <b>perito judicial</b>, colaboro regularmente com tribunais na avaliação psicológica forense de arguidos, vítimas e menores.
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-8">
-                {[
-                  "Psicólogo Clínico, Criminal & Forense",
-                  "Terapeuta do Esquema & TCC",
-                  "Perito Judicial em Tribunais",
-                  "Consultor de Saúde Mental Comunitária",
-                  "Intervenção em Violência Doméstica & Género",
-                  "Educação Parental & Proteção da Criança"
-                ].map((item) => (
-                  <div key={item} className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                    <span className="text-xs font-medium text-[var(--foreground)]">{item}</span>
-                  </div>
-                ))}
-              </div>
-
-              <a href="#contacto" className="inline-flex items-center gap-2 text-[var(--primary)] text-sm font-semibold border-b-2 border-[var(--primary)] pb-0.5 hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors">
-                Agendar uma consulta com o Dr. Malua <ArrowRight size={14} />
-              </a>
-            </div>
+            {/* Texto dinâmico — Client Component */}
+            <AboutTextColumn />
           </div>
         </div>
       </section>
@@ -223,32 +187,12 @@ export default function Home() {
         </div>
       </section>
 
-      {/* ── CONTACTO ── */}
+      {/* ── CONTACTO — info dinâmica da BD via /api/profile ── */}
       <section id="contacto" className="py-24 md:py-32 bg-[var(--card)] border-t border-[var(--border)]">
         <div className="max-w-6xl mx-auto px-6 md:px-12">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-12 md:gap-16">
-            <div className="md:col-span-5">
-              <span className="text-xs tracking-[0.2em] uppercase text-[var(--accent)] font-semibold">Contacto Directo</span>
-              <h2 className="font-[family-name:var(--font-fraunces)] font-light text-3xl md:text-4xl text-[var(--primary)] mt-3 mb-6 leading-tight">Agende a sua consulta em Luanda ou Online</h2>
-              <p className="text-xs text-[var(--muted-foreground)] leading-relaxed mb-6">
-                Envie uma mensagem. Atendimento confidencial e personalizado para adultos, casais, famílias e apoio jurídico.
-              </p>
-
-              <div className="space-y-4 mb-8">
-                <div className="p-4 rounded-xl bg-[var(--background)] border border-[var(--border)]">
-                  <div className="text-xs font-bold text-[var(--primary)] mb-1">WhatsApp & Telemóvel</div>
-                  <a href="https://wa.me/244956042037" target="_blank" rel="noopener noreferrer" className="text-sm font-mono font-bold text-emerald-600 hover:underline">
-                    +244 956 042 037
-                  </a>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[var(--background)] border border-[var(--border)]">
-                  <div className="text-xs font-bold text-[var(--primary)] mb-1">E-mails Oficiais</div>
-                  <p className="text-xs font-mono text-[var(--foreground)]">info.geral@maluapsi.com</p>
-                  <p className="text-xs font-mono text-[var(--muted-foreground)]">malua989@gmail.com</p>
-                </div>
-              </div>
-            </div>
+            {/* Info de contacto dinâmica — Client Component */}
+            <ContactInfoColumn />
             <div className="md:col-span-7"><ContactForm /></div>
           </div>
         </div>
