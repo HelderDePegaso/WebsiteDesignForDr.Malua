@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   Calendar as CalendarIcon, Clock, ChevronLeft, ChevronRight,
   Video, MapPin, Plus, Loader2, WifiOff, CheckCircle2, X, Users, Sparkles,
@@ -32,6 +32,18 @@ interface AgendaData {
   slots: AgendaSlot[];
   totalBooked: number;
   totalAvailable: number;
+}
+
+interface BookingSuccessDetails {
+  id: string;
+  sessionNumber: number;
+  patientName: string;
+  patientEmail: string | null;
+  modality: SessionModality;
+  status: SessionStatus;
+  serviceAreaName: string | null;
+  scheduledStartAt: string;
+  scheduledEndAt: string;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────
@@ -72,11 +84,71 @@ export default function AgendaPage() {
   const [selectedDate, setSelectedDate] = useState(todayStr());
   const [modality, setModality] = useState<SessionModality | 'ALL'>('ALL');
   const [showBookingModal, setShowBookingModal] = useState<AgendaSlot | boolean>(false);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const params = new URLSearchParams({ date: selectedDate, modality: modality || 'ALL' });
   const { data: agenda, loading, error, refetch } = useFetch<AgendaData>(`/api/admin/agenda?${params.toString()}`);
+  const [localAgenda, setLocalAgenda] = useState<AgendaData | null>(null);
 
   const isToday = selectedDate === todayStr();
+
+  useEffect(() => {
+    if (agenda) {
+      setLocalAgenda(agenda);
+    }
+  }, [agenda]);
+
+  const handleBookingSuccess = (newBooking: BookingSuccessDetails) => {
+    setShowBookingModal(false);
+    setSuccessMsg('Consulta agendada com sucesso!');
+
+    if (!newBooking) return;
+    const bookingDate = newBooking.scheduledStartAt.split('T')[0];
+
+    // Check if the filters currently applied match the new booking
+    if (bookingDate === selectedDate && (modality === 'ALL' || modality === newBooking.modality)) {
+      // Optimistic / Local update without refetching the whole list from DB via ajax
+      if (localAgenda) {
+        const bookingHour = new Date(newBooking.scheduledStartAt).getHours();
+        const updatedSlots = localAgenda.slots.map((slot) => {
+          const slotHour = new Date(slot.startAt).getHours();
+          if (slotHour === bookingHour) {
+            return {
+              ...slot,
+              isAvailable: false,
+              session: {
+                id: newBooking.id,
+                sessionNumber: newBooking.sessionNumber,
+                patientName: newBooking.patientName,
+                patientEmail: newBooking.patientEmail,
+                modality: newBooking.modality,
+                status: newBooking.status,
+                serviceAreaName: newBooking.serviceAreaName,
+              },
+            };
+          }
+          return slot;
+        });
+
+        setLocalAgenda({
+          ...localAgenda,
+          slots: updatedSlots,
+          totalBooked: updatedSlots.filter((s) => s.session).length,
+          totalAvailable: updatedSlots.filter((s) => s.isAvailable).length,
+        });
+      }
+    } else {
+      // If they don't match, adjust filters to trigger natural fetch for that correct date/modality
+      if (bookingDate !== selectedDate) {
+        setSelectedDate(bookingDate);
+      }
+      if (modality !== 'ALL' && modality !== newBooking.modality) {
+        setModality('ALL');
+      }
+    }
+
+    setTimeout(() => setSuccessMsg(null), 4000);
+  };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -87,7 +159,7 @@ export default function AgendaPage() {
           slot={typeof showBookingModal === 'object' ? showBookingModal : null}
           initialDate={selectedDate}
           onClose={() => setShowBookingModal(false)}
-          onSuccess={() => { setShowBookingModal(false); refetch(); }}
+          onSuccess={handleBookingSuccess}
         />
       )}
 
@@ -132,6 +204,14 @@ export default function AgendaPage() {
         </div>
       </div>
 
+      {/* Success Toast Banner */}
+      {successMsg && (
+        <div className="flex items-center gap-2.5 p-4 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 rounded-xl text-xs font-semibold animate-fadeIn shadow-xs">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>{successMsg}</span>
+        </div>
+      )}
+
       {/* Date Navigator */}
       <div className="flex items-center justify-between bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-xs">
         <div className="flex items-center gap-2">
@@ -160,15 +240,15 @@ export default function AgendaPage() {
           )}
         </div>
 
-        {agenda && (
+        {localAgenda && (
           <div className="flex items-center gap-4 text-xs text-[var(--muted-foreground)]">
             <span className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <b className="text-[var(--foreground)]">{agenda.totalBooked}</b> agendadas
+              <b className="text-[var(--foreground)]">{localAgenda.totalBooked}</b> agendadas
             </span>
             <span className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[var(--border)]" />
-              <b className="text-[var(--foreground)]">{agenda.totalAvailable}</b> livres
+              <b className="text-[var(--foreground)]">{localAgenda.totalAvailable}</b> livres
             </span>
           </div>
         )}
@@ -192,13 +272,13 @@ export default function AgendaPage() {
           {loading && <Loader2 className="w-4 h-4 animate-spin text-[var(--muted-foreground)]" />}
         </div>
 
-        {loading && !agenda ? (
+        {loading && !localAgenda ? (
           <div className="space-y-3">
             {Array.from({ length: 8 }).map((_, i) => (
               <div key={i} className="h-16 rounded-xl bg-[var(--border)] animate-pulse" />
             ))}
           </div>
-        ) : agenda?.slots.length === 0 ? (
+        ) : localAgenda?.slots.length === 0 ? (
           <div className="py-16 text-center space-y-3">
             <CalendarIcon className="w-12 h-12 text-[var(--muted-foreground)]/40 mx-auto" />
             <p className="text-sm font-medium text-[var(--muted-foreground)]">Sem horários disponíveis para este dia</p>
@@ -212,7 +292,7 @@ export default function AgendaPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {agenda?.slots.map((slot, idx) => (
+            {localAgenda?.slots.map((slot, idx) => (
               <div
                 key={idx}
                 className={`p-4 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-all ${
@@ -280,7 +360,7 @@ interface BookingModalProps {
   slot?: AgendaSlot | null;
   initialDate: string;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (details: BookingSuccessDetails) => void;
 }
 
 interface ServiceAreaOption {
@@ -308,10 +388,14 @@ function BookingModal({ slot, initialDate, onClose, onSuccess }: BookingModalPro
 
     let scheduledStartAt = slot?.startAt;
     let scheduledEndAt = slot?.endAt;
+    let targetDate = initialDate;
 
     if (!slot) {
+      targetDate = bookingDate;
       scheduledStartAt = new Date(`${bookingDate}T${startTime}:00`).toISOString();
       scheduledEndAt = new Date(`${bookingDate}T${endTime}:00`).toISOString();
+    } else {
+      targetDate = slot.startAt.split('T')[0];
     }
 
     const result = await mutate('/api/admin/agenda', 'POST', {
@@ -322,7 +406,9 @@ function BookingModal({ slot, initialDate, onClose, onSuccess }: BookingModalPro
       scheduledEndAt,
     });
 
-    if (result) onSuccess();
+    if (result) {
+      onSuccess(result as BookingSuccessDetails);
+    }
   };
 
   return (

@@ -220,7 +220,11 @@ export async function createBooking(data: {
     id: session.id,
     sessionNumber: session.sessionNumber,
     patientName: session.patient.fullName,
-    scheduledStartAt: session.scheduledStartAt.toISOString(),
+    patientEmail: session.patient.email || null,
+    modality: session.modality,
     status: session.status,
+    serviceAreaName: session.serviceArea?.name || null,
+    scheduledStartAt: session.scheduledStartAt.toISOString(),
+    scheduledEndAt: session.scheduledEndAt.toISOString(),
   };
 }
