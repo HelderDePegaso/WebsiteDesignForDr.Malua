@@ -71,7 +71,7 @@ function todayStr(): string {
 export default function AgendaPage() {
   const [selectedDate, setSelectedDate] = useState(todayStr());
   const [modality, setModality] = useState<SessionModality | 'ALL'>('ALL');
-  const [showBookingModal, setShowBookingModal] = useState<AgendaSlot | null>(null);
+  const [showBookingModal, setShowBookingModal] = useState<AgendaSlot | boolean>(false);
 
   const params = new URLSearchParams({ date: selectedDate, modality: modality || 'ALL' });
   const { data: agenda, loading, error, refetch } = useFetch<AgendaData>(`/api/admin/agenda?${params.toString()}`);
@@ -84,9 +84,10 @@ export default function AgendaPage() {
       {/* Booking Modal */}
       {showBookingModal && (
         <BookingModal
-          slot={showBookingModal}
-          onClose={() => setShowBookingModal(null)}
-          onSuccess={() => { setShowBookingModal(null); refetch(); }}
+          slot={typeof showBookingModal === 'object' ? showBookingModal : null}
+          initialDate={selectedDate}
+          onClose={() => setShowBookingModal(false)}
+          onSuccess={() => { setShowBookingModal(false); refetch(); }}
         />
       )}
 
@@ -102,21 +103,32 @@ export default function AgendaPage() {
           </p>
         </div>
 
-        {/* Modality Filter */}
-        <div className="flex items-center bg-[var(--secondary)]/50 p-1 rounded-xl border border-[var(--border)] text-xs font-medium">
-          {(['ALL', 'ONLINE', 'PRESENTIAL'] as const).map((m) => (
-            <button
-              key={m}
-              onClick={() => setModality(m)}
-              className={`px-3 py-1.5 rounded-lg capitalize transition-all cursor-pointer ${
-                modality === m
-                  ? 'bg-[var(--primary)] text-white shadow-xs font-semibold'
-                  : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-              }`}
-            >
-              {m === 'ALL' ? 'Todos' : m === 'ONLINE' ? 'Online' : 'Presencial'}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Modality Filter */}
+          <div className="flex items-center bg-[var(--secondary)]/50 p-1 rounded-xl border border-[var(--border)] text-xs font-medium">
+            {(['ALL', 'ONLINE', 'PRESENTIAL'] as const).map((m) => (
+              <button
+                key={m}
+                onClick={() => setModality(m)}
+                className={`px-3 py-1.5 rounded-lg capitalize transition-all cursor-pointer ${
+                  modality === m
+                    ? 'bg-[var(--primary)] text-white shadow-xs font-semibold'
+                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                }`}
+              >
+                {m === 'ALL' ? 'Todos' : m === 'ONLINE' ? 'Online' : 'Presencial'}
+              </button>
+            ))}
+          </div>
+
+          {/* Novo Agendamento Button */}
+          <button
+            onClick={() => setShowBookingModal(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--primary)] text-white text-xs font-semibold rounded-xl hover:opacity-90 shadow-md transition-all cursor-pointer shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Novo Agendamento</span>
+          </button>
         </div>
       </div>
 
@@ -125,7 +137,7 @@ export default function AgendaPage() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => setSelectedDate((d) => addDays(d, -1))}
-            className="p-1.5 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+            className="p-1.5 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors cursor-pointer"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
@@ -134,14 +146,14 @@ export default function AgendaPage() {
           </span>
           <button
             onClick={() => setSelectedDate((d) => addDays(d, 1))}
-            className="p-1.5 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+            className="p-1.5 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors cursor-pointer"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
           {!isToday && (
             <button
               onClick={() => setSelectedDate(todayStr())}
-              className="ml-2 text-xs font-semibold text-[var(--primary)] hover:underline"
+              className="ml-2 text-xs font-semibold text-[var(--primary)] hover:underline cursor-pointer"
             >
               Hoje
             </button>
@@ -167,7 +179,7 @@ export default function AgendaPage() {
         <div className="flex items-center gap-3 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-700 text-sm">
           <WifiOff className="w-5 h-5 shrink-0" />
           <div><p className="font-semibold">Erro ao carregar agenda</p><p className="text-xs opacity-80">{error}</p></div>
-          <button onClick={refetch} className="ml-auto text-xs font-semibold underline">Tentar novamente</button>
+          <button onClick={refetch} className="ml-auto text-xs font-semibold underline cursor-pointer">Tentar novamente</button>
         </div>
       )}
 
@@ -187,9 +199,16 @@ export default function AgendaPage() {
             ))}
           </div>
         ) : agenda?.slots.length === 0 ? (
-          <div className="py-16 text-center">
-            <CalendarIcon className="w-12 h-12 text-[var(--muted-foreground)]/40 mx-auto mb-4" />
+          <div className="py-16 text-center space-y-3">
+            <CalendarIcon className="w-12 h-12 text-[var(--muted-foreground)]/40 mx-auto" />
             <p className="text-sm font-medium text-[var(--muted-foreground)]">Sem horários disponíveis para este dia</p>
+            <button
+              onClick={() => setShowBookingModal(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[var(--primary)] text-white text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Registar Agendamento Manual</span>
+            </button>
           </div>
         ) : (
           <div className="space-y-3">
@@ -239,7 +258,7 @@ export default function AgendaPage() {
                   ) : slot.isAvailable ? (
                     <button
                       onClick={() => setShowBookingModal(slot)}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary)] hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--primary)] hover:underline cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Agendar
@@ -258,7 +277,8 @@ export default function AgendaPage() {
 // ── Booking Modal ─────────────────────────────────────────────────────────
 
 interface BookingModalProps {
-  slot: AgendaSlot;
+  slot?: AgendaSlot | null;
+  initialDate: string;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -269,10 +289,14 @@ interface ServiceAreaOption {
   priceKz: number | null;
 }
 
-function BookingModal({ slot, onClose, onSuccess }: BookingModalProps) {
+function BookingModal({ slot, initialDate, onClose, onSuccess }: BookingModalProps) {
   const [patientId, setPatientId] = useState('');
   const [serviceAreaId, setServiceAreaId] = useState('');
   const [modality, setModality] = useState<SessionModality>('PRESENTIAL');
+
+  const [bookingDate, setBookingDate] = useState(initialDate);
+  const [startTime, setStartTime] = useState('09:00');
+  const [endTime, setEndTime] = useState('10:00');
 
   const { data: patientsData } = useFetch<{ items: Array<{ id: string; fullName: string; patientCode: string | null }> }>('/api/admin/pacientes?limit=100');
   const { data: servicesData } = useFetch<ServiceAreaOption[]>('/api/admin/servicos');
@@ -282,12 +306,20 @@ function BookingModal({ slot, onClose, onSuccess }: BookingModalProps) {
     e.preventDefault();
     if (!patientId) return;
 
+    let scheduledStartAt = slot?.startAt;
+    let scheduledEndAt = slot?.endAt;
+
+    if (!slot) {
+      scheduledStartAt = new Date(`${bookingDate}T${startTime}:00`).toISOString();
+      scheduledEndAt = new Date(`${bookingDate}T${endTime}:00`).toISOString();
+    }
+
     const result = await mutate('/api/admin/agenda', 'POST', {
       patientUserId: patientId,
       serviceAreaId: serviceAreaId || undefined,
       modality,
-      scheduledStartAt: slot.startAt,
-      scheduledEndAt: slot.endAt,
+      scheduledStartAt,
+      scheduledEndAt,
     });
 
     if (result) onSuccess();
@@ -299,7 +331,7 @@ function BookingModal({ slot, onClose, onSuccess }: BookingModalProps) {
         <div className="flex items-center justify-between p-5 border-b border-[var(--border)]">
           <h2 className="text-base font-serif font-bold text-[var(--foreground)] flex items-center gap-2">
             <Plus className="w-5 h-5 text-[var(--primary)]" />
-            Novo Agendamento
+            Novo Agendamento Clínico
           </h2>
           <button onClick={onClose} className="p-2 rounded-xl hover:bg-[var(--secondary)] transition-colors cursor-pointer">
             <X className="w-5 h-5 text-[var(--muted-foreground)]" />
@@ -307,11 +339,55 @@ function BookingModal({ slot, onClose, onSuccess }: BookingModalProps) {
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          {/* Time slot info */}
-          <div className="p-3 rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/20 text-xs font-semibold text-[var(--primary)] flex items-center gap-2">
-            <Clock className="w-4 h-4" />
-            {slot.timeSlot} · {new Date(slot.startAt).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' })}
-          </div>
+          {/* Time Slot Info or Date/Time Picker */}
+          {!slot ? (
+            <div className="space-y-3 p-3.5 rounded-xl bg-[var(--background)] border border-[var(--border)]">
+              <div>
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)] block mb-1">
+                  Data da Consulta <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="date"
+                  value={bookingDate}
+                  onChange={(e) => setBookingDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)] block mb-1">
+                    Hora Início <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="time"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40 font-mono"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)] block mb-1">
+                    Hora Fim <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="time"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40 font-mono"
+                    required
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="p-3 rounded-xl bg-[var(--primary)]/10 border border-[var(--primary)]/20 text-xs font-semibold text-[var(--primary)] flex items-center gap-2">
+              <Clock className="w-4 h-4" />
+              {slot.timeSlot} · {new Date(slot.startAt).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' })}
+            </div>
+          )}
 
           {/* Patient Select */}
           <div className="space-y-1.5">
@@ -397,7 +473,7 @@ function BookingModal({ slot, onClose, onSuccess }: BookingModalProps) {
             <button
               type="submit"
               disabled={loading || !patientId}
-              className="flex-1 py-2.5 rounded-xl bg-[var(--primary)] text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity flex items-center justify-center gap-2 cursor-pointer"
+              className="flex-1 py-2.5 rounded-xl bg-[var(--primary)] text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity flex items-center justify-center gap-2 cursor-pointer shadow-sm"
             >
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
               Confirmar Agendamento
