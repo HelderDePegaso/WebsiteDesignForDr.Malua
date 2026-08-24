@@ -5,7 +5,7 @@ import {
   Users, Search, Phone, Mail, FileText, Calendar, Plus,
   ChevronRight, Loader2, WifiOff, Filter, X, ChevronLeft,
   AlertCircle, Shield, Stethoscope, Clock, CheckCircle2,
-  User, Lock, MapPin, HeartPulse, Eye, EyeOff, Copy,
+  User, Lock, MapPin, HeartPulse, Eye, EyeOff, Copy, ArrowLeft,
 } from 'lucide-react';
 import { useFetch, useMutation } from '@/hooks/useFetch';
 import { SessionStatus, SessionModality, UserStatus } from '@prisma/client';
@@ -126,65 +126,88 @@ function formatBytes(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-// ── Patient Detail Modal ─────────────────────────────────────────────────
+// ── Patient Detail Full Page ─────────────────────────────────────────────
 
-function PatientDetailModal({ patientId, onClose }: { patientId: string; onClose: () => void }) {
+function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose: () => void }) {
   const { data: patient, loading, error } = useFetch<PatientDetail>(`/api/admin/pacientes/${patientId}`);
   const [activeTab, setActiveTab] = useState<'info' | 'sessions' | 'documents'>('info');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-
-        {/* Modal Header */}
-        <div className="flex items-center justify-between p-5 border-b border-[var(--border)] shrink-0">
-          <div>
-            {loading ? (
-              <div className="h-5 w-40 bg-[var(--border)] rounded animate-pulse" />
-            ) : (
-              <h2 className="text-base font-serif font-bold text-[var(--foreground)]">
-                {patient?.fullName || 'Ficha do Paciente'}
-              </h2>
-            )}
-            {patient?.patientCode && (
-              <span className="text-[10px] font-mono text-[var(--muted-foreground)] uppercase">{patient.patientCode}</span>
-            )}
-          </div>
-          <button onClick={onClose} className="p-2 rounded-xl hover:bg-[var(--secondary)] transition-colors">
-            <X className="w-5 h-5 text-[var(--muted-foreground)]" />
+    <div className="fixed inset-0 z-40 bg-[var(--background)] flex flex-col overflow-hidden">
+      {/* Top Bar */}
+      <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[var(--border)] bg-[var(--card)] shadow-xs">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={onClose}
+            className="flex items-center gap-2 text-sm font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors cursor-pointer group"
+          >
+            <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
+            <span>Pacientes</span>
           </button>
+
+          <span className="text-[var(--border)]">/</span>
+
+          {loading ? (
+            <div className="h-4 w-40 bg-[var(--border)] rounded animate-pulse" />
+          ) : (
+            <div className="flex items-center gap-2">
+              <h1 className="text-sm font-serif font-bold text-[var(--foreground)]">
+                {patient?.fullName || 'Ficha do Paciente'}
+              </h1>
+              {patient?.patientCode && (
+                <span className="text-[10px] font-mono text-[var(--muted-foreground)] uppercase bg-[var(--secondary)] px-2 py-0.5 rounded">
+                  {patient.patientCode}
+                </span>
+              )}
+              {patient?.status && (
+                <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${STATUS_COLORS[patient.status]}`}>
+                  {STATUS_LABELS[patient.status]}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Tabs */}
-        <div className="flex items-center border-b border-[var(--border)] px-5 shrink-0">
-          {(['info', 'sessions', 'documents'] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`px-4 py-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
-                activeTab === tab
-                  ? 'border-[var(--primary)] text-[var(--primary)]'
-                  : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-              }`}
-            >
-              {tab === 'info' ? 'Informações' : tab === 'sessions' ? `Sessões (${patient?.sessions.length ?? '–'})` : `Documentos (${patient?.documents.length ?? '–'})`}
-            </button>
-          ))}
-        </div>
+        <button
+          onClick={onClose}
+          className="p-2 rounded-xl hover:bg-[var(--secondary)] transition-colors cursor-pointer"
+        >
+          <X className="w-5 h-5 text-[var(--muted-foreground)]" />
+        </button>
+      </div>
 
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-5">
+      {/* Tabs */}
+      <div className="shrink-0 flex items-center border-b border-[var(--border)] bg-[var(--card)] px-6">
+        {(['info', 'sessions', 'documents'] as const).map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`px-5 py-3.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+              activeTab === tab
+                ? 'border-[var(--primary)] text-[var(--primary)]'
+                : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+            }`}
+          >
+            {tab === 'info' ? 'Informações' : tab === 'sessions' ? `Sessões (${patient?.sessions.length ?? '–'})` : `Documentos (${patient?.documents.length ?? '–'})`}
+          </button>
+        ))}
+      </div>
+
+      {/* Content Area */}
+      <div className="flex-1 overflow-y-auto">
+        <div className="max-w-4xl mx-auto px-6 py-8 space-y-6">
+
           {loading && (
-            <div className="flex items-center justify-center py-16 gap-3 text-[var(--muted-foreground)]">
+            <div className="flex items-center justify-center py-32 gap-3 text-[var(--muted-foreground)]">
               <Loader2 className="w-6 h-6 animate-spin" />
               <span className="text-sm">A carregar ficha clínica...</span>
             </div>
           )}
 
           {error && (
-            <div className="flex items-center gap-3 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-700 text-sm">
-              <AlertCircle className="w-5 h-5" />
-              <span>{error}</span>
+            <div className="flex items-center gap-3 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-700">
+              <AlertCircle className="w-5 h-5 shrink-0" />
+              <span className="text-sm">{error}</span>
             </div>
           )}
 
@@ -192,42 +215,64 @@ function PatientDetailModal({ patientId, onClose }: { patientId: string; onClose
             <>
               {/* Info Tab */}
               {activeTab === 'info' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-6">
+                  {/* Summary Banner */}
+                  <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 flex flex-col sm:flex-row items-start sm:items-center gap-5 shadow-xs">
+                    <div className="w-14 h-14 rounded-2xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
+                      <User className="w-7 h-7 text-[var(--primary)]" />
+                    </div>
+                    <div className="flex-1 space-y-0.5">
+                      <h2 className="text-xl font-serif font-bold text-[var(--foreground)]">{patient.fullName}</h2>
+                      <p className="text-xs text-[var(--muted-foreground)]">
+                        Membro desde {formatDate(patient.createdAt)}
+                        {patient.onboardingStatus && <> · Onboarding: <span className="font-semibold">{patient.onboardingStatus}</span></>}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <span className={`text-[11px] font-bold px-3 py-1 rounded-full ${STATUS_COLORS[patient.status]}`}>
+                        {STATUS_LABELS[patient.status]}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Info Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {[
-                      { icon: Mail, label: 'Email', value: patient.email || '—' },
-                      { icon: Phone, label: 'Telefone', value: patient.phone || '—' },
-                      { icon: Calendar, label: 'Data de Nascimento', value: patient.birthDate ? formatDate(patient.birthDate) : '—' },
-                      { icon: Shield, label: 'Estado', value: STATUS_LABELS[patient.status] },
-                      { icon: User, label: 'Género', value: patient.gender ? (GENDER_LABELS[patient.gender] || patient.gender) : '—' },
-                      { icon: Stethoscope, label: 'Onboarding', value: patient.onboardingStatus || '—' },
+                      { icon: Mail, label: 'Email', value: patient.email || 'N/A' },
+                      { icon: Phone, label: 'Telefone', value: patient.phone || 'N/A' },
+                      { icon: Calendar, label: 'Data de Nascimento', value: patient.birthDate ? formatDate(patient.birthDate) : 'N/A' },
+                      { icon: User, label: 'Género', value: patient.gender ? (GENDER_LABELS[patient.gender] || patient.gender) : 'N/A' },
+                      { icon: Shield, label: 'Estado da Conta', value: STATUS_LABELS[patient.status] },
+                      { icon: Stethoscope, label: 'Estado de Onboarding', value: patient.onboardingStatus || 'N/A' },
                     ].map(({ icon: Icon, label, value }) => (
-                      <div key={label} className="bg-[var(--background)] border border-[var(--border)] rounded-xl p-3 space-y-1">
+                      <div key={label} className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
                         <div className="flex items-center gap-1.5 text-[10px] text-[var(--muted-foreground)] uppercase font-semibold tracking-wider">
-                          <Icon className="w-3 h-3" />
+                          <Icon className="w-3.5 h-3.5 text-[var(--primary)]" />
                           {label}
                         </div>
-                        <p className="text-xs font-semibold text-[var(--foreground)] truncate">{value}</p>
+                        <p className="text-sm font-semibold text-[var(--foreground)] break-all">{value}</p>
                       </div>
                     ))}
                   </div>
 
                   {patient.address && (
-                    <div className="bg-[var(--background)] border border-[var(--border)] rounded-xl p-3">
-                      <div className="flex items-center gap-1.5 text-[10px] text-[var(--muted-foreground)] uppercase font-semibold tracking-wider mb-1">
-                        <MapPin className="w-3 h-3" />Morada
+                    <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
+                      <div className="flex items-center gap-1.5 text-[10px] text-[var(--muted-foreground)] uppercase font-semibold tracking-wider">
+                        <MapPin className="w-3.5 h-3.5 text-[var(--primary)]" />
+                        Morada
                       </div>
-                      <p className="text-xs text-[var(--foreground)]">{patient.address}</p>
+                      <p className="text-sm text-[var(--foreground)]">{patient.address}</p>
                     </div>
                   )}
 
                   {(patient.emergencyContactName || patient.emergencyContactPhone) && (
-                    <div className="bg-red-500/5 border border-red-500/20 rounded-xl p-3">
-                      <div className="flex items-center gap-1.5 text-[10px] text-red-600 uppercase font-semibold tracking-wider mb-2">
-                        <HeartPulse className="w-3 h-3" />Contacto de Emergência
+                    <div className="bg-red-500/5 border border-red-500/20 rounded-xl p-4 space-y-2">
+                      <div className="flex items-center gap-1.5 text-[10px] text-red-600 uppercase font-semibold tracking-wider">
+                        <HeartPulse className="w-3.5 h-3.5" />
+                        Contacto de Emergência
                       </div>
-                      <p className="text-xs font-semibold text-[var(--foreground)]">{patient.emergencyContactName || '—'}</p>
-                      <p className="text-xs text-[var(--muted-foreground)]">{patient.emergencyContactPhone || '—'}</p>
+                      <p className="text-sm font-semibold text-[var(--foreground)]">{patient.emergencyContactName || 'N/A'}</p>
+                      <p className="text-sm text-[var(--muted-foreground)]">{patient.emergencyContactPhone || 'N/A'}</p>
                     </div>
                   )}
                 </div>
@@ -237,26 +282,26 @@ function PatientDetailModal({ patientId, onClose }: { patientId: string; onClose
               {activeTab === 'sessions' && (
                 <div className="space-y-3">
                   {patient.sessions.length === 0 ? (
-                    <div className="text-center py-10 text-[var(--muted-foreground)] text-sm">
-                      <FileText className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                      <p>Sem sessões registadas</p>
+                    <div className="py-24 text-center space-y-3">
+                      <FileText className="w-12 h-12 text-[var(--muted-foreground)]/40 mx-auto" />
+                      <p className="text-sm font-medium text-[var(--muted-foreground)]">Sem sessões registadas para este paciente</p>
                     </div>
                   ) : (
                     patient.sessions.map((s) => (
-                      <div key={s.id} className="bg-[var(--background)] border border-[var(--border)] rounded-xl p-4 space-y-2">
+                      <div key={s.id} className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-3 shadow-xs">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-mono text-[var(--muted-foreground)]">#{s.sessionNumber}</span>
+                          <span className="text-xs font-mono font-bold text-[var(--primary)]">#{s.sessionNumber}</span>
                           <span className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full ${SESSION_STATUS_COLORS[s.status]}`}>
                             {SESSION_STATUS_LABELS[s.status]}
                           </span>
                         </div>
-                        <div className="flex flex-wrap gap-3 text-xs text-[var(--muted-foreground)]">
-                          <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />{formatDate(s.scheduledStartAt)}</span>
-                          {s.serviceAreaName && <span className="flex items-center gap-1"><Stethoscope className="w-3 h-3" />{s.serviceAreaName}</span>}
-                          <span className="flex items-center gap-1">{s.modality === 'ONLINE' ? '🌐 Online' : '🏢 Presencial'}</span>
+                        <div className="flex flex-wrap gap-4 text-xs text-[var(--muted-foreground)]">
+                          <span className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5 text-[var(--primary)]" />{formatDate(s.scheduledStartAt)}</span>
+                          {s.serviceAreaName && <span className="flex items-center gap-1.5"><Stethoscope className="w-3.5 h-3.5 text-[var(--primary)]" />{s.serviceAreaName}</span>}
+                          <span className="flex items-center gap-1.5">{s.modality === 'ONLINE' ? '🌐 Online' : '🏢 Presencial'}</span>
                         </div>
                         {s.notes.length > 0 && (
-                          <p className="text-[11px] text-[var(--muted-foreground)] italic line-clamp-2 bg-[var(--secondary)]/40 p-2 rounded-lg">
+                          <p className="text-xs text-[var(--muted-foreground)] italic bg-[var(--background)] border border-[var(--border)] p-3 rounded-lg line-clamp-3">
                             {s.notes[0].content}
                           </p>
                         )}
@@ -268,11 +313,11 @@ function PatientDetailModal({ patientId, onClose }: { patientId: string; onClose
 
               {/* Documents Tab */}
               {activeTab === 'documents' && (
-                <div className="space-y-2">
+                <div className="space-y-3">
                   {patient.documents.length === 0 ? (
-                    <div className="text-center py-10 text-[var(--muted-foreground)] text-sm">
-                      <FileText className="w-8 h-8 mx-auto mb-2 opacity-40" />
-                      <p>Sem documentos carregados</p>
+                    <div className="py-24 text-center space-y-3">
+                      <FileText className="w-12 h-12 text-[var(--muted-foreground)]/40 mx-auto" />
+                      <p className="text-sm font-medium text-[var(--muted-foreground)]">Nenhum documento carregado para este paciente</p>
                     </div>
                   ) : (
                     patient.documents.map((d) => (
@@ -281,12 +326,14 @@ function PatientDetailModal({ patientId, onClose }: { patientId: string; onClose
                         href={`/api/documents/${d.id}/download`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center gap-3 p-3 bg-[var(--background)] border border-[var(--border)] rounded-xl hover:border-[var(--primary)]/50 transition-colors group"
+                        className="flex items-center gap-4 p-4 bg-[var(--card)] border border-[var(--border)] rounded-xl hover:border-[var(--primary)]/50 transition-all group shadow-xs"
                       >
-                        <FileText className="w-5 h-5 text-[var(--primary)] shrink-0" />
+                        <div className="w-10 h-10 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
+                          <FileText className="w-5 h-5 text-[var(--primary)]" />
+                        </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-xs font-medium text-[var(--foreground)] truncate">{d.fileName}</p>
-                          <p className="text-[10px] text-[var(--muted-foreground)]">{formatBytes(d.sizeBytes)} · {formatDate(d.createdAt)}</p>
+                          <p className="text-sm font-semibold text-[var(--foreground)] truncate">{d.fileName}</p>
+                          <p className="text-xs text-[var(--muted-foreground)]">{formatBytes(d.sizeBytes)} · {formatDate(d.createdAt)}</p>
                         </div>
                         <ChevronRight className="w-4 h-4 text-[var(--muted-foreground)] group-hover:text-[var(--primary)] transition-colors" />
                       </a>
@@ -302,9 +349,9 @@ function PatientDetailModal({ patientId, onClose }: { patientId: string; onClose
   );
 }
 
-// ── Register Patient Modal ────────────────────────────────────────────────
+// ── Register Patient Full Page ────────────────────────────────────────────
 
-function RegisterPatientModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+function RegisterPatientPage({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const [step, setStep] = useState<'form' | 'success'>('form');
   const [createdPatient, setCreatedPatient] = useState<CreatedPatientResult | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -365,48 +412,67 @@ function RegisterPatientModal({ onClose, onSuccess }: { onClose: () => void; onS
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const inputClass = "w-full px-3 py-2.5 bg-[var(--background)] border border-[var(--border)] rounded-xl text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/50 focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40 focus:border-[var(--primary)] transition-all";
+  const inputClass = "w-full px-3.5 py-2.5 bg-[var(--background)] border border-[var(--border)] rounded-xl text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/50 focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40 focus:border-[var(--primary)] transition-all";
   const labelClass = "block text-[11px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)] mb-1.5";
-  const sectionClass = "border border-[var(--border)] rounded-xl p-4 space-y-4";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
-
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border)] shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-xl bg-[var(--primary)]/10 flex items-center justify-center">
-              <Plus className="w-4 h-4 text-[var(--primary)]" />
-            </div>
-            <div>
-              <h2 className="text-base font-serif font-bold text-[var(--foreground)]">Registar Novo Paciente</h2>
-              <p className="text-[11px] text-[var(--muted-foreground)]">Cria uma conta e ficha clínica para o paciente</p>
-            </div>
-          </div>
-          <button onClick={onClose} className="p-2 rounded-xl hover:bg-[var(--secondary)] transition-colors">
-            <X className="w-5 h-5 text-[var(--muted-foreground)]" />
+    <div className="fixed inset-0 z-40 bg-[var(--background)] flex flex-col overflow-hidden">
+      {/* Top Bar */}
+      <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[var(--border)] bg-[var(--card)] shadow-xs">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={onClose}
+            className="flex items-center gap-2 text-sm font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors cursor-pointer group"
+          >
+            <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" />
+            <span>Pacientes</span>
           </button>
+          <span className="text-[var(--border)]">/</span>
+          <h1 className="text-sm font-serif font-bold text-[var(--foreground)]">
+            {step === 'success' ? 'Paciente Registado' : 'Registar Novo Paciente'}
+          </h1>
         </div>
+
+        <button
+          onClick={onClose}
+          className="p-2 rounded-xl hover:bg-[var(--secondary)] transition-colors cursor-pointer"
+        >
+          <X className="w-5 h-5 text-[var(--muted-foreground)]" />
+        </button>
+      </div>
+
+      {/* Scrollable content */}
+      <div className="flex-1 overflow-y-auto">
 
         {/* Step: Form */}
         {step === 'form' && (
-          <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
-            <div className="p-6 space-y-5">
+          <form onSubmit={handleSubmit}>
+            <div className="max-w-3xl mx-auto px-6 py-8 space-y-6">
+
+              {/* Page Header */}
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-[var(--primary)]/10 flex items-center justify-center shrink-0">
+                  <Plus className="w-6 h-6 text-[var(--primary)]" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-serif font-bold text-[var(--foreground)]">Registar Novo Paciente</h2>
+                  <p className="text-xs text-[var(--muted-foreground)] mt-0.5">Cria uma conta e ficha clínica para o paciente no sistema do Dr. Malua</p>
+                </div>
+              </div>
 
               {/* Error Banner */}
               {formError && (
-                <div className="flex items-center gap-3 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-700 text-sm">
+                <div className="flex items-center gap-3 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-700">
                   <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{formError}</span>
+                  <span className="text-sm">{formError}</span>
                 </div>
               )}
 
               {/* Section 1: Dados Pessoais */}
-              <div className={sectionClass}>
-                <div className="flex items-center gap-2 mb-1">
-                  <User className="w-3.5 h-3.5 text-[var(--primary)]" />
-                  <span className="text-xs font-bold text-[var(--foreground)] uppercase tracking-wider">Dados Pessoais</span>
+              <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 space-y-4">
+                <div className="flex items-center gap-2 pb-3 border-b border-[var(--border)]">
+                  <User className="w-4 h-4 text-[var(--primary)]" />
+                  <span className="text-sm font-bold text-[var(--foreground)]">Dados Pessoais</span>
                 </div>
 
                 <div>
@@ -421,7 +487,7 @@ function RegisterPatientModal({ onClose, onSuccess }: { onClose: () => void; onS
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className={labelClass}>Data de Nascimento</label>
                     <input
@@ -450,10 +516,10 @@ function RegisterPatientModal({ onClose, onSuccess }: { onClose: () => void; onS
               </div>
 
               {/* Section 2: Contactos */}
-              <div className={sectionClass}>
-                <div className="flex items-center gap-2 mb-1">
-                  <Phone className="w-3.5 h-3.5 text-[var(--primary)]" />
-                  <span className="text-xs font-bold text-[var(--foreground)] uppercase tracking-wider">Contactos</span>
+              <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 space-y-4">
+                <div className="flex items-center gap-2 pb-3 border-b border-[var(--border)]">
+                  <Phone className="w-4 h-4 text-[var(--primary)]" />
+                  <span className="text-sm font-bold text-[var(--foreground)]">Contactos</span>
                 </div>
 
                 <div>
@@ -468,37 +534,38 @@ function RegisterPatientModal({ onClose, onSuccess }: { onClose: () => void; onS
                   />
                 </div>
 
-                <div>
-                  <label className={labelClass}>Telemóvel</label>
-                  <input
-                    type="tel"
-                    value={form.phone}
-                    onChange={(e) => handleChange('phone', e.target.value)}
-                    placeholder="+351 9XX XXX XXX"
-                    className={inputClass}
-                  />
-                </div>
-
-                <div>
-                  <label className={labelClass}>Morada</label>
-                  <input
-                    type="text"
-                    value={form.address}
-                    onChange={(e) => handleChange('address', e.target.value)}
-                    placeholder="Rua, número, código postal, cidade"
-                    className={inputClass}
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className={labelClass}>Telemóvel</label>
+                    <input
+                      type="tel"
+                      value={form.phone}
+                      onChange={(e) => handleChange('phone', e.target.value)}
+                      placeholder="+244 9XX XXX XXX"
+                      className={inputClass}
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Morada</label>
+                    <input
+                      type="text"
+                      value={form.address}
+                      onChange={(e) => handleChange('address', e.target.value)}
+                      placeholder="Rua, número, código postal, cidade"
+                      className={inputClass}
+                    />
+                  </div>
                 </div>
               </div>
 
               {/* Section 3: Emergência */}
-              <div className={sectionClass}>
-                <div className="flex items-center gap-2 mb-1">
-                  <HeartPulse className="w-3.5 h-3.5 text-red-500" />
-                  <span className="text-xs font-bold text-[var(--foreground)] uppercase tracking-wider">Contacto de Emergência</span>
+              <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 space-y-4">
+                <div className="flex items-center gap-2 pb-3 border-b border-[var(--border)]">
+                  <HeartPulse className="w-4 h-4 text-red-500" />
+                  <span className="text-sm font-bold text-[var(--foreground)]">Contacto de Emergência</span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className={labelClass}>Nome</label>
                     <input
@@ -515,22 +582,22 @@ function RegisterPatientModal({ onClose, onSuccess }: { onClose: () => void; onS
                       type="tel"
                       value={form.emergencyContactPhone}
                       onChange={(e) => handleChange('emergencyContactPhone', e.target.value)}
-                      placeholder="+351 9XX XXX XXX"
+                      placeholder="+244 9XX XXX XXX"
                       className={inputClass}
                     />
                   </div>
                 </div>
               </div>
 
-              {/* Section 4: Acesso e Estado */}
-              <div className={sectionClass}>
-                <div className="flex items-center gap-2 mb-1">
-                  <Lock className="w-3.5 h-3.5 text-[var(--primary)]" />
-                  <span className="text-xs font-bold text-[var(--foreground)] uppercase tracking-wider">Acesso ao Portal</span>
+              {/* Section 4: Acesso ao Portal */}
+              <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 space-y-4">
+                <div className="flex items-center gap-2 pb-3 border-b border-[var(--border)]">
+                  <Lock className="w-4 h-4 text-[var(--primary)]" />
+                  <span className="text-sm font-bold text-[var(--foreground)]">Acesso ao Portal</span>
                 </div>
 
                 <div>
-                  <label className={labelClass}>Palavra-passe inicial</label>
+                  <label className={labelClass}>Palavra-passe Inicial</label>
                   <div className="relative">
                     <input
                       type={showPassword ? 'text' : 'password'}
@@ -542,12 +609,12 @@ function RegisterPatientModal({ onClose, onSuccess }: { onClose: () => void; onS
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute inset-y-0 right-3 flex items-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+                      className="absolute inset-y-0 right-3 flex items-center text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
-                  <p className="text-[11px] text-[var(--muted-foreground)] mt-1">
+                  <p className="text-[11px] text-[var(--muted-foreground)] mt-1.5">
                     Se deixar em branco, uma palavra-passe temporária será gerada e mostrada no passo seguinte.
                   </p>
                 </div>
@@ -567,85 +634,88 @@ function RegisterPatientModal({ onClose, onSuccess }: { onClose: () => void; onS
               </div>
             </div>
 
-            {/* Footer Actions */}
-            <div className="px-6 py-4 border-t border-[var(--border)] bg-[var(--background)]/50 flex items-center justify-end gap-3 shrink-0">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2.5 rounded-xl text-sm font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] transition-all"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={loading}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--primary)] text-white text-sm font-semibold shadow-md hover:opacity-90 transition-all disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {loading ? (
-                  <><Loader2 className="w-4 h-4 animate-spin" /><span>A registar...</span></>
-                ) : (
-                  <><Plus className="w-4 h-4" /><span>Registar Paciente</span></>
-                )}
-              </button>
+            {/* Sticky Footer */}
+            <div className="sticky bottom-0 bg-[var(--card)] border-t border-[var(--border)] px-6 py-4 flex items-center justify-between gap-4 shadow-lg">
+              <p className="text-xs text-[var(--muted-foreground)]">
+                Campos com <span className="text-red-500 font-bold">*</span> são obrigatórios
+              </p>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-5 py-2.5 rounded-xl text-sm font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)] transition-all cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[var(--primary)] text-white text-sm font-semibold shadow-md hover:opacity-90 transition-all disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {loading ? (
+                    <><Loader2 className="w-4 h-4 animate-spin" /><span>A registar...</span></>
+                  ) : (
+                    <><Plus className="w-4 h-4" /><span>Registar Paciente</span></>
+                  )}
+                </button>
+              </div>
             </div>
           </form>
         )}
 
         {/* Step: Success */}
         {step === 'success' && createdPatient && (
-          <div className="flex-1 overflow-y-auto p-8 flex flex-col items-center justify-center text-center gap-6">
-            <div className="w-16 h-16 rounded-full bg-emerald-500/10 flex items-center justify-center">
-              <CheckCircle2 className="w-8 h-8 text-emerald-600" />
+          <div className="max-w-lg mx-auto px-6 py-20 flex flex-col items-center text-center gap-8">
+            <div className="w-20 h-20 rounded-full bg-emerald-500/10 flex items-center justify-center">
+              <CheckCircle2 className="w-10 h-10 text-emerald-600" />
             </div>
             <div>
-              <h3 className="text-xl font-serif font-bold text-[var(--foreground)]">Paciente Registado!</h3>
-              <p className="text-sm text-[var(--muted-foreground)] mt-1">
-                A ficha clínica foi criada com sucesso.
+              <h2 className="text-2xl font-serif font-bold text-[var(--foreground)]">Paciente Registado!</h2>
+              <p className="text-sm text-[var(--muted-foreground)] mt-2">
+                A ficha clínica foi criada com sucesso no sistema.
               </p>
             </div>
 
-            {/* Patient Info Card */}
-            <div className="w-full max-w-sm bg-[var(--background)] border border-[var(--border)] rounded-2xl p-5 space-y-3 text-left">
+            {/* Patient Card */}
+            <div className="w-full bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 space-y-4 text-left shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono text-[var(--muted-foreground)] uppercase">{createdPatient.patientCode}</span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 font-semibold">Ativo</span>
               </div>
-              <p className="font-serif font-bold text-lg text-[var(--foreground)]">{createdPatient.fullName}</p>
+              <p className="font-serif font-bold text-xl text-[var(--foreground)]">{createdPatient.fullName}</p>
               <p className="text-sm text-[var(--muted-foreground)] flex items-center gap-2">
-                <Mail className="w-3.5 h-3.5" /> {createdPatient.email}
+                <Mail className="w-3.5 h-3.5 text-[var(--primary)]" /> {createdPatient.email}
               </p>
 
-              {/* Temporary password block */}
+              {/* Temporary password */}
               {createdPatient.temporaryPassword && (
-                <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20">
-                  <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wider mb-1.5 flex items-center gap-1">
+                <div className="mt-2 p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 space-y-2">
+                  <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wider flex items-center gap-1.5">
                     <Lock className="w-3 h-3" /> Palavra-passe Temporária
                   </p>
                   <div className="flex items-center justify-between gap-2 bg-[var(--background)] border border-[var(--border)] rounded-lg px-3 py-2">
-                    <code className="text-sm font-mono font-bold text-[var(--foreground)] tracking-wider">
+                    <code className="text-sm font-mono font-bold text-[var(--foreground)] tracking-widest">
                       {createdPatient.temporaryPassword}
                     </code>
                     <button
                       type="button"
                       onClick={() => copyToClipboard(createdPatient.temporaryPassword!)}
-                      className="text-[var(--muted-foreground)] hover:text-[var(--primary)] transition-colors"
+                      className="text-[var(--muted-foreground)] hover:text-[var(--primary)] transition-colors cursor-pointer"
                       title="Copiar"
                     >
                       {copied ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
                     </button>
                   </div>
-                  <p className="text-[10px] text-amber-700/80 mt-1.5">
-                    Anote esta palavra-passe. Não será mostrada novamente.
-                  </p>
+                  <p className="text-[10px] text-amber-700/80">Anote esta palavra-passe. Não será mostrada novamente.</p>
                 </div>
               )}
             </div>
 
             <button
               onClick={onClose}
-              className="px-6 py-2.5 rounded-xl bg-[var(--primary)] text-white text-sm font-semibold shadow-md hover:opacity-90 transition-all cursor-pointer"
+              className="px-8 py-3 rounded-xl bg-[var(--primary)] text-white text-sm font-semibold shadow-md hover:opacity-90 transition-all cursor-pointer"
             >
-              Concluir
+              Concluir e Voltar à Lista
             </button>
           </div>
         )}
@@ -661,7 +731,7 @@ export default function PacientesPage() {
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'ACTIVE' | 'INACTIVE' | 'BLOCKED'>('ALL');
   const [page, setPage] = useState(1);
   const [selectedPatientId, setSelectedPatientId] = useState<string | null>(null);
-  const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [showRegisterPage, setShowRegisterPage] = useState(false);
 
   const params = new URLSearchParams({
     page: String(page),
@@ -688,13 +758,14 @@ export default function PacientesPage() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
 
+      {/* Full-page panels rendered on top of list */}
       {selectedPatientId && (
-        <PatientDetailModal patientId={selectedPatientId} onClose={() => setSelectedPatientId(null)} />
+        <PatientDetailPage patientId={selectedPatientId} onClose={() => setSelectedPatientId(null)} />
       )}
 
-      {showRegisterModal && (
-        <RegisterPatientModal
-          onClose={() => setShowRegisterModal(false)}
+      {showRegisterPage && (
+        <RegisterPatientPage
+          onClose={() => setShowRegisterPage(false)}
           onSuccess={() => { refetch(); }}
         />
       )}
@@ -712,7 +783,7 @@ export default function PacientesPage() {
           </p>
         </div>
         <button
-          onClick={() => setShowRegisterModal(true)}
+          onClick={() => setShowRegisterPage(true)}
           className="flex items-center gap-2 px-4 py-2.5 bg-[var(--primary)] text-white text-sm font-semibold rounded-xl shadow-md hover:opacity-90 transition-all cursor-pointer shrink-0"
         >
           <Plus className="w-4 h-4" />
@@ -732,7 +803,7 @@ export default function PacientesPage() {
             className="w-full pl-9 pr-3 py-2 bg-[var(--background)] border border-[var(--border)] rounded-xl text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40"
           />
           {search && (
-            <button onClick={() => { setSearch(''); setPage(1); }} className="absolute right-2.5 top-2.5">
+            <button onClick={() => { setSearch(''); setPage(1); }} className="absolute right-2.5 top-2.5 cursor-pointer">
               <X className="w-4 h-4 text-[var(--muted-foreground)] hover:text-[var(--foreground)]" />
             </button>
           )}
@@ -761,7 +832,7 @@ export default function PacientesPage() {
         <div className="flex items-center gap-3 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-700 text-sm">
           <WifiOff className="w-5 h-5 shrink-0" />
           <div><p className="font-semibold">Erro ao carregar pacientes</p><p className="text-xs opacity-80">{error}</p></div>
-          <button onClick={refetch} className="ml-auto text-xs font-semibold underline">Tentar novamente</button>
+          <button onClick={refetch} className="ml-auto text-xs font-semibold underline cursor-pointer">Tentar novamente</button>
         </div>
       )}
 
@@ -782,12 +853,12 @@ export default function PacientesPage() {
             {search ? `Sem resultados para "${search}"` : 'Nenhum paciente encontrado'}
           </p>
           {search ? (
-            <button onClick={() => setSearch('')} className="mt-2 text-xs text-[var(--primary)] hover:underline">
+            <button onClick={() => setSearch('')} className="mt-2 text-xs text-[var(--primary)] hover:underline cursor-pointer">
               Limpar pesquisa
             </button>
           ) : (
             <button
-              onClick={() => setShowRegisterModal(true)}
+              onClick={() => setShowRegisterPage(true)}
               className="mt-4 flex items-center gap-2 px-4 py-2.5 bg-[var(--primary)] text-white text-sm font-semibold rounded-xl shadow-md hover:opacity-90 transition-all cursor-pointer mx-auto"
             >
               <Plus className="w-4 h-4" />
@@ -872,7 +943,7 @@ export default function PacientesPage() {
             <button
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page === 1}
-              className="p-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              className="p-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -880,7 +951,7 @@ export default function PacientesPage() {
             <button
               onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
               disabled={page === pagination.totalPages}
-              className="p-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              className="p-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
