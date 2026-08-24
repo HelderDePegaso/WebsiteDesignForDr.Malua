@@ -80,6 +80,14 @@ enum NotificationType {
   CANCELLATION
 }
 
+/// Status of clinical encounter / episode of care (identity-clinical.plantuml)
+enum EncounterStatus {
+  OPEN
+  PAUSED
+  CLOSED
+  CANCELLED
+}
+
 // ============================================================
 // IDENTITY DOMAIN
 // ============================================================
@@ -118,6 +126,10 @@ model User {
   sessionNotes         SessionNote[]
   uploadedDocuments    PatientDocument[] @relation("DocumentUploader")
   sessionStatusChanges SessionStatusHistory[]
+  patientEncounters      Encounter[]         @relation("PatientEncounters")
+  psychologistEncounters Encounter[]         @relation("PsychologistEncounters")
+  patientEvolutions      ClinicalEvolution[] @relation("PatientEvolutions")
+  psychologistEvolutions ClinicalEvolution[] @relation("PsychologistEvolutions")
 
   // ── Platform ───────────────────────────────────────────────
   auditLogs     AuditLog[]
@@ -249,6 +261,7 @@ model Session {
   cancelledAt              DateTime?       @db.Timestamptz
   cancellationReason       String?         @db.Text
   rescheduledFromSessionId String?         @db.Uuid
+  encounterId              String?         @db.Uuid
   createdByUserId          String          @db.Uuid
   updatedAt                DateTime        @updatedAt @db.Timestamptz
 
@@ -257,6 +270,7 @@ model Session {
   psychologist User         @relation("PsychologistSessions", fields: [psychologistUserId], references: [id])
   serviceArea  ServiceArea? @relation(fields: [serviceAreaId], references: [id])
   createdBy    User         @relation("CreatedBySessions", fields: [createdByUserId], references: [id])
+  encounter    Encounter?   @relation(fields: [encounterId], references: [id], onDelete: SetNull)
 
   /// Self-referential: links rescheduled session to the original
   rescheduledFromSession Session?  @relation("RescheduledFrom", fields: [rescheduledFromSessionId], references: [id])
@@ -265,6 +279,7 @@ model Session {
   statusHistory SessionStatusHistory[]
   notes         SessionNote[]
   documents     PatientDocument[]
+  evolutions    ClinicalEvolution[]
 
   @@index([patientUserId])
   @@index([psychologistUserId])
@@ -392,6 +407,66 @@ model Article {
   updatedAt   DateTime @updatedAt @db.Timestamptz
 
   @@map("articles")
+}
+
+// ============================================================
+// CLINICAL ENCOUNTERS & EVOLUTION DOMAIN
+// ============================================================
+
+/// Episode of clinical care / ongoing treatment plan for a patient.
+/// Modeled according to identity-clinical.plantuml.
+model Encounter {
+  id                 String          @id @default(uuid()) @db.Uuid
+  patientUserId      String          @db.Uuid
+  psychologistUserId String          @db.Uuid
+  title              String
+  status             EncounterStatus @default(OPEN)
+  presentedComplaint String?         @db.Text
+  clinicalAssessment String?         @db.Text
+  summary            String?         @db.Text
+  openedAt           DateTime        @default(now()) @db.Timestamptz
+  closedAt           DateTime?       @db.Timestamptz
+  createdAt          DateTime        @default(now()) @db.Timestamptz
+  updatedAt          DateTime        @updatedAt @db.Timestamptz
+
+  patient      User                @relation("PatientEncounters", fields: [patientUserId], references: [id], onDelete: Cascade)
+  psychologist User                @relation("PsychologistEncounters", fields: [psychologistUserId], references: [id], onDelete: Cascade)
+  sessions     Session[]
+  evolutions   ClinicalEvolution[]
+
+  @@index([patientUserId])
+  @@index([psychologistUserId])
+  @@map("encounters")
+}
+
+/// Clinical evolution / progress note recorded over time by the psychologist
+/// starting from the patient's first session.
+model ClinicalEvolution {
+  id                 String    @id @default(uuid()) @db.Uuid
+  patientUserId      String    @db.Uuid
+  psychologistUserId String    @db.Uuid
+  encounterId        String?   @db.Uuid
+  sessionId          String?   @db.Uuid
+  sessionNumber      Int?
+  title              String
+  subjective         String?   @db.Text // Queixa / Relato do Paciente
+  objective          String?   @db.Text // Observação Comportamental & Exame Mental
+  assessment         String?   @db.Text // Avaliação & Diagnóstico / Esquemas Ativos
+  plan               String?   @db.Text // Plano Terapêutico & TPC
+  summaryNote        String    @db.Text // Resumo da Evolução
+  mentalState        String?   @db.Text // Estado de Humor / Afeto
+  evolutionDate      DateTime  @default(now()) @db.Timestamptz
+  createdAt          DateTime  @default(now()) @db.Timestamptz
+  updatedAt          DateTime  @updatedAt @db.Timestamptz
+
+  patient      User       @relation("PatientEvolutions", fields: [patientUserId], references: [id], onDelete: Cascade)
+  psychologist User       @relation("PsychologistEvolutions", fields: [psychologistUserId], references: [id], onDelete: Cascade)
+  encounter    Encounter? @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+  session      Session?   @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([patientUserId, evolutionDate])
+  @@index([encounterId])
+  @@map("clinical_evolutions")
 }
 
 // ============================================================

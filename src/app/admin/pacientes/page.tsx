@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useFetch, useMutation } from '@/hooks/useFetch';
 import { SessionStatus, SessionModality, UserStatus } from '@prisma/client';
+import ClinicalEvolutionTab from './ClinicalEvolutionTab';
 
 // ── Types ─────────────────────────────────────────────────────────────────
 
@@ -130,7 +131,7 @@ function formatBytes(bytes: number) {
 
 function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose: () => void }) {
   const { data: patient, loading, error } = useFetch<PatientDetail>(`/api/admin/pacientes/${patientId}`);
-  const [activeTab, setActiveTab] = useState<'info' | 'sessions' | 'documents'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'sessions' | 'evolution' | 'documents'>('info');
 
   return (
     <div className="fixed inset-0 z-40 bg-[var(--background)] flex flex-col overflow-hidden">
@@ -177,8 +178,8 @@ function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose:
       </div>
 
       {/* Tabs */}
-      <div className="shrink-0 flex items-center border-b border-[var(--border)] bg-[var(--card)] px-6">
-        {(['info', 'sessions', 'documents'] as const).map((tab) => (
+      <div className="shrink-0 flex items-center border-b border-[var(--border)] bg-[var(--card)] px-6 overflow-x-auto">
+        {(['info', 'sessions', 'evolution', 'documents'] as const).map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -188,7 +189,13 @@ function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose:
                 : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
             }`}
           >
-            {tab === 'info' ? 'Informações' : tab === 'sessions' ? `Sessões (${patient?.sessions.length ?? '–'})` : `Documentos (${patient?.documents.length ?? '–'})`}
+            {tab === 'info'
+              ? 'Informações'
+              : tab === 'sessions'
+              ? `Sessões (${patient?.sessions.length ?? '–'})`
+              : tab === 'evolution'
+              ? '🩺 Evolução Clínica'
+              : `Documentos (${patient?.documents.length ?? '–'})`}
           </button>
         ))}
       </div>
@@ -309,6 +316,11 @@ function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose:
                     ))
                   )}
                 </div>
+              )}
+
+              {/* Evolution Tab */}
+              {activeTab === 'evolution' && (
+                <ClinicalEvolutionTab patientId={patient.id} />
               )}
 
               {/* Documents Tab */}
