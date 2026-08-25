@@ -10,6 +10,7 @@ import {
 import { useFetch, useMutation } from '@/hooks/useFetch';
 import { SessionStatus, SessionModality, UserStatus } from '@prisma/client';
 import ClinicalEvolutionTab from './ClinicalEvolutionTab';
+import TreatmentPlanTab from './TreatmentPlanTab';
 
 // ── Types ─────────────────────────────────────────────────────────────────
 
@@ -131,7 +132,7 @@ function formatBytes(bytes: number) {
 
 function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose: () => void }) {
   const { data: patient, loading, error } = useFetch<PatientDetail>(`/api/admin/pacientes/${patientId}`);
-  const [activeTab, setActiveTab] = useState<'info' | 'sessions' | 'evolution' | 'documents'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'sessions' | 'evolution' | 'treatment' | 'documents'>('info');
 
   return (
     <div className="fixed inset-0 z-40 bg-[var(--background)] flex flex-col overflow-hidden">
@@ -179,7 +180,7 @@ function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose:
 
       {/* Tabs */}
       <div className="shrink-0 flex items-center border-b border-[var(--border)] bg-[var(--card)] px-6 overflow-x-auto">
-        {(['info', 'sessions', 'evolution', 'documents'] as const).map((tab) => (
+        {(['info', 'sessions', 'evolution', 'treatment', 'documents'] as const).map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -195,6 +196,8 @@ function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose:
               ? `Sessões (${patient?.sessions.length ?? '–'})`
               : tab === 'evolution'
               ? '🩺 Evolução Clínica'
+              : tab === 'treatment'
+              ? '💊 Tratamento'
               : `Documentos (${patient?.documents.length ?? '–'})`}
           </button>
         ))}
@@ -321,6 +324,11 @@ function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose:
               {/* Evolution Tab */}
               {activeTab === 'evolution' && (
                 <ClinicalEvolutionTab patientId={patient.id} />
+              )}
+
+              {/* Treatment Tab */}
+              {activeTab === 'treatment' && (
+                <TreatmentPlanTab patientId={patient.id} />
               )}
 
               {/* Documents Tab */}

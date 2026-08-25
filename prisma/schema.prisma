@@ -130,6 +130,8 @@ model User {
   psychologistEncounters Encounter[]         @relation("PsychologistEncounters")
   patientEvolutions      ClinicalEvolution[] @relation("PatientEvolutions")
   psychologistEvolutions ClinicalEvolution[] @relation("PsychologistEvolutions")
+  patientTreatmentPlans      TreatmentPlan[] @relation("PatientTreatmentPlans")
+  psychologistTreatmentPlans TreatmentPlan[] @relation("PsychologistTreatmentPlans")
 
   // ── Platform ───────────────────────────────────────────────
   auditLogs     AuditLog[]
@@ -431,8 +433,9 @@ model Encounter {
 
   patient      User                @relation("PatientEncounters", fields: [patientUserId], references: [id], onDelete: Cascade)
   psychologist User                @relation("PsychologistEncounters", fields: [psychologistUserId], references: [id], onDelete: Cascade)
-  sessions     Session[]
-  evolutions   ClinicalEvolution[]
+  sessions       Session[]
+  evolutions     ClinicalEvolution[]
+  treatmentPlans TreatmentPlan[]
 
   @@index([patientUserId])
   @@index([psychologistUserId])
@@ -468,6 +471,36 @@ model ClinicalEvolution {
   @@index([patientUserId, evolutionDate])
   @@index([encounterId])
   @@map("clinical_evolutions")
+}
+
+/// Therapeutic treatment plan for a patient.
+/// Documents the clinical approach, goals, procedures and techniques
+/// being used throughout the treatment. One active plan per encounter.
+model TreatmentPlan {
+  id                 String    @id @default(uuid()) @db.Uuid
+  patientUserId      String    @db.Uuid
+  psychologistUserId String    @db.Uuid
+  encounterId        String?   @db.Uuid
+
+  approach          String?   @db.Text // Modalidade / Abordagem terapêutica principal (ex: TCC, Terapia do Esquema)
+  goals             String?   @db.Text // Objetivos terapêuticos gerais
+  procedures        String?   @db.Text // Técnicas e procedimentos específicos em uso
+  frequency         String?            // Frequência das sessões (ex: Semanal, Quinzenal)
+  estimatedDuration String?            // Duração estimada (ex: 3-6 meses)
+  medications       String?   @db.Text // Medicação associada / referência clínica
+  contraindications String?   @db.Text // Contraindicações e precauções
+  notes             String?   @db.Text // Notas e observações adicionais do clínico
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz
+  updatedAt DateTime @updatedAt @db.Timestamptz
+
+  patient      User       @relation("PatientTreatmentPlans", fields: [patientUserId], references: [id], onDelete: Cascade)
+  psychologist User       @relation("PsychologistTreatmentPlans", fields: [psychologistUserId], references: [id], onDelete: Cascade)
+  encounter    Encounter? @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+
+  @@index([patientUserId])
+  @@map("treatment_plans")
 }
 
 // ============================================================
