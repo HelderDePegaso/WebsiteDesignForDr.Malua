@@ -1,15 +1,17 @@
 # =============================================================================
-# Script de Migracao para a Plataforma Neon (PostgreSQL) — Dr. Jose Malua
+# Script de Migracao Incremental para a Plataforma Neon (PostgreSQL) — Dr. Jose Malua
 # =============================================================================
-# Carrega as variaveis de producao do ficheiro .env.production e submete
-# todas as tabelas, enums e alteracoes de schema diretamente na Neon.
+# Carrega as variaveis de producao de .env.production e aplica as migracoes
+# incrementais formalmente registadas na pasta prisma/migrations.
 #
 # GARANTIAS DE SEGURANCA:
-#  1. PROTECAO CONTRA PERDA DE DADOS: O script NUNCA aceita perda de dados de
-#     forma automatica. Se uma alteracao exigir destruicao de dados existentes,
-#     o processo e interrompido com um aviso gentil ao utilizador.
-#  2. RESILIENCIA & RETRY: Inclui ate 3 tentativas automaticas com intervalo
-#     para contornar instabilidades temporarias de rede ou conexao com a nuvem Neon.
+#  1. HISTORICO DE MIGRACAO PRESERVADO: Utiliza "npx prisma migrate deploy" para
+#     aplicar alteracoes de schema de forma incremental e idempotente. NUNCA reseta
+#     a base de dados nem perde dados de producao.
+#  2. CONEXAO DIRETA: Utiliza DIRECT_URL (bypassing PgBouncer) obrigatoria para
+#     a engine de migracao do Prisma.
+#  3. RESILIENCIA & RETRY: Inclui ate 3 tentativas automaticas para contornar
+#     instabilidades temporarias de rede ou conexao com a nuvem Neon.
 #
 # Uso:
 #   .\migrate-neon.ps1
@@ -26,7 +28,7 @@ param (
 $ErrorActionPreference = "Continue"
 
 Write-Host "=============================================================" -ForegroundColor Cyan
-Write-Host " [NEON MIGRATION] Migracao Segura para Neon PostgreSQL" -ForegroundColor Cyan
+Write-Host " [NEON MIGRATION] Migracao Incremental Segura (Prisma Migrate)" -ForegroundColor Cyan
 Write-Host "=============================================================" -ForegroundColor Cyan
 
 # ── 1. Carregar variaveis de ambiente de .env.production ──────────────────
@@ -49,16 +51,20 @@ Get-Content $envFile | ForEach-Object {
     }
 }
 
+# Para operacoes de migracao (prisma migrate deploy), usamos DIRECT_URL para ignorar PgBouncer
+if ($env:DIRECT_URL) {
+    $migrationUrl = $env:DIRECT_URL
+    [System.Environment]::SetEnvironmentVariable("DATABASE_URL", $migrationUrl, [System.EnvironmentVariableTarget]::Process)
+    $env:DATABASE_URL = $migrationUrl
+}
+
 if (-not $env:DATABASE_URL) {
-    Write-Host "[ERRO] A variavel DATABASE_URL nao foi encontrada em .env.production." -ForegroundColor Red
+    Write-Host "[ERRO] A variavel DATABASE_URL / DIRECT_URL nao foi encontrada em .env.production." -ForegroundColor Red
     exit 1
 }
 
-Write-Host "Base de Dados Neon Alvo:" -ForegroundColor Green
+Write-Host "Base de Dados Neon Alvo (Conexao Direta para Migracao):" -ForegroundColor Green
 Write-Host "  DATABASE_URL: $($env:DATABASE_URL)" -ForegroundColor Gray
-if ($env:DIRECT_URL) {
-    Write-Host "  DIRECT_URL:   $($env:DIRECT_URL)" -ForegroundColor Gray
-}
 
 # ── 2. Função de Execução com Retry e Proteção contra Perda de Dados ───────
 function Invoke-StepWithRetry {
@@ -86,18 +92,15 @@ function Invoke-StepWithRetry {
             Write-Host " O Prisma detetou que a alteracao de schema solicitada pode causar PERDA DE DADOS" -ForegroundColor Yellow
             Write-Host " na base de dados de producao Neon." -ForegroundColor Yellow
             Write-Host ""
-            Write-Host " Para garantir que NENHUM dado do cliente seja perdido, o processo foi" -ForegroundColor Green
+            Write-Host " Para garantir que NENHUM dado de producao seja perdido, o processo foi" -ForegroundColor Green
             Write-Host " interrompido gentilmente e com total seguranca." -ForegroundColor Green
-            Write-Host ""
-            Write-Host " MENSAGEM AO UTILIZADOR:" -ForegroundColor Cyan
-            Write-Host " Devera ser aplicada outra solucao que culmina em perda de dados" -ForegroundColor Cyan
-            Write-Host " (por exemplo, autorizando explicitamente a migracao destrutiva)." -ForegroundColor Cyan
             Write-Host "=============================================================================" -ForegroundColor Red
             return $false
         }
 
         if ($exitCode -eq 0) {
             Write-Host "[$StepName] Concluido com sucesso!" -ForegroundColor Green
+            Write-Host $output -ForegroundColor Gray
             $success = $true
         } else {
             if ($attempt -lt $Retries) {
@@ -117,23 +120,23 @@ function Invoke-StepWithRetry {
     return $success
 }
 
-# ── 3. Executar Passos com Retry ──────────────────────────────────────────
+# ── 3. Executar Passos de Migração Formal ──────────────────────────────
 $genOk = Invoke-StepWithRetry -StepName "Gerar Prisma Client" -CommandString "npx prisma generate" -Retries $MaxAttempts -WaitSec $DelaySeconds
 if (-not $genOk) {
     Write-Host "Processo abortado na geracao do Prisma Client." -ForegroundColor Red
     exit 1
 }
 
-Write-Host "Submetendo schema para a plataforma Neon (Com Protecao de Dados)..." -ForegroundColor Yellow
-$pushOk = Invoke-StepWithRetry -StepName "Migracao Segura Neon" -CommandString "npx prisma db push --skip-generate" -Retries $MaxAttempts -WaitSec $DelaySeconds
+Write-Host "Aplicando migracoes pendentes via Conexao Direta (prisma migrate deploy)..." -ForegroundColor Yellow
+$deployOk = Invoke-StepWithRetry -StepName "Prisma Migrate Deploy (Neon)" -CommandString "npx prisma migrate deploy" -Retries $MaxAttempts -WaitSec $DelaySeconds
 
-if (-not $pushOk) {
+if (-not $deployOk) {
     Write-Host "A migracao nao foi concluida para proteger a integridade dos dados." -ForegroundColor Yellow
     exit 1
 }
 
 if ($Seed) {
-    Write-Host "Povoando a base de dados Neon com dados de producao..." -ForegroundColor Yellow
+    Write-Host "Povoando a base de dados Neon com dados de producao (Apenas se solicitado explicitamente)..." -ForegroundColor Yellow
     $seedOk = Invoke-StepWithRetry -StepName "Seed de Producao Neon" -CommandString "npx prisma db seed" -Retries $MaxAttempts -WaitSec $DelaySeconds
     if ($seedOk) {
         Write-Host "Seed executado com sucesso na plataforma Neon!" -ForegroundColor Green
@@ -143,5 +146,5 @@ if ($Seed) {
 }
 
 Write-Host "=============================================================" -ForegroundColor Cyan
-Write-Host " Processo de migracao para a Plataforma Neon Concluido!" -ForegroundColor Cyan
+Write-Host " Processo de migracao incremental para a Plataforma Neon Concluido!" -ForegroundColor Cyan
 Write-Host "=============================================================" -ForegroundColor Cyan
