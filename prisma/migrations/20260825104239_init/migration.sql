@@ -22,6 +22,9 @@ CREATE TYPE "AvailabilityBlockType" AS ENUM ('VACATION', 'MEETING', 'UNAVAILABLE
 -- CreateEnum
 CREATE TYPE "NotificationType" AS ENUM ('SYSTEM', 'APPOINTMENT', 'REMINDER', 'CANCELLATION');
 
+-- CreateEnum
+CREATE TYPE "EncounterStatus" AS ENUM ('OPEN', 'PAUSED', 'CLOSED', 'CANCELLED');
+
 -- CreateTable
 CREATE TABLE "users" (
     "id" UUID NOT NULL,
@@ -103,6 +106,10 @@ CREATE TABLE "service_areas" (
     "id" UUID NOT NULL,
     "name" TEXT NOT NULL,
     "description" TEXT,
+    "duration" TEXT,
+    "priceKz" DOUBLE PRECISION,
+    "tag" TEXT,
+    "displayOrder" INTEGER NOT NULL DEFAULT 0,
     "isActive" BOOLEAN NOT NULL DEFAULT true,
     "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMPTZ NOT NULL,
@@ -128,6 +135,7 @@ CREATE TABLE "sessions" (
     "cancelledAt" TIMESTAMPTZ,
     "cancellationReason" TEXT,
     "rescheduledFromSessionId" UUID,
+    "encounterId" UUID,
     "createdByUserId" UUID NOT NULL,
     "updatedAt" TIMESTAMPTZ NOT NULL,
 
@@ -201,6 +209,67 @@ CREATE TABLE "notifications" (
     CONSTRAINT "notifications_pkey" PRIMARY KEY ("id")
 );
 
+-- CreateTable
+CREATE TABLE "articles" (
+    "id" UUID NOT NULL,
+    "slug" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "subtitle" TEXT,
+    "category" TEXT NOT NULL,
+    "readTimeMin" INTEGER NOT NULL DEFAULT 5,
+    "imageUrl" TEXT,
+    "summary" TEXT NOT NULL,
+    "content" TEXT NOT NULL,
+    "isFeatured" BOOLEAN NOT NULL DEFAULT false,
+    "isPublished" BOOLEAN NOT NULL DEFAULT true,
+    "viewsCount" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ NOT NULL,
+
+    CONSTRAINT "articles_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "encounters" (
+    "id" UUID NOT NULL,
+    "patientUserId" UUID NOT NULL,
+    "psychologistUserId" UUID NOT NULL,
+    "title" TEXT NOT NULL,
+    "status" "EncounterStatus" NOT NULL DEFAULT 'OPEN',
+    "presentedComplaint" TEXT,
+    "clinicalAssessment" TEXT,
+    "summary" TEXT,
+    "openedAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "closedAt" TIMESTAMPTZ,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ NOT NULL,
+
+    CONSTRAINT "encounters_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "clinical_evolutions" (
+    "id" UUID NOT NULL,
+    "patientUserId" UUID NOT NULL,
+    "psychologistUserId" UUID NOT NULL,
+    "encounterId" UUID,
+    "sessionId" UUID,
+    "sessionNumber" INTEGER,
+    "title" TEXT NOT NULL,
+    "subjective" TEXT,
+    "objective" TEXT,
+    "assessment" TEXT,
+    "plan" TEXT,
+    "summaryNote" TEXT NOT NULL,
+    "mentalState" TEXT,
+    "wellbeingLevel" INTEGER,
+    "evolutionDate" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ NOT NULL,
+
+    CONSTRAINT "clinical_evolutions_pkey" PRIMARY KEY ("id")
+);
+
 -- CreateIndex
 CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
 
@@ -255,6 +324,21 @@ CREATE INDEX "audit_logs_entityType_entityId_idx" ON "audit_logs"("entityType", 
 -- CreateIndex
 CREATE INDEX "notifications_userId_idx" ON "notifications"("userId");
 
+-- CreateIndex
+CREATE UNIQUE INDEX "articles_slug_key" ON "articles"("slug");
+
+-- CreateIndex
+CREATE INDEX "encounters_patientUserId_idx" ON "encounters"("patientUserId");
+
+-- CreateIndex
+CREATE INDEX "encounters_psychologistUserId_idx" ON "encounters"("psychologistUserId");
+
+-- CreateIndex
+CREATE INDEX "clinical_evolutions_patientUserId_evolutionDate_idx" ON "clinical_evolutions"("patientUserId", "evolutionDate");
+
+-- CreateIndex
+CREATE INDEX "clinical_evolutions_encounterId_idx" ON "clinical_evolutions"("encounterId");
+
 -- AddForeignKey
 ALTER TABLE "patient_profiles" ADD CONSTRAINT "patient_profiles_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
@@ -278,6 +362,9 @@ ALTER TABLE "sessions" ADD CONSTRAINT "sessions_serviceAreaId_fkey" FOREIGN KEY 
 
 -- AddForeignKey
 ALTER TABLE "sessions" ADD CONSTRAINT "sessions_createdByUserId_fkey" FOREIGN KEY ("createdByUserId") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "sessions" ADD CONSTRAINT "sessions_encounterId_fkey" FOREIGN KEY ("encounterId") REFERENCES "encounters"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "sessions" ADD CONSTRAINT "sessions_rescheduledFromSessionId_fkey" FOREIGN KEY ("rescheduledFromSessionId") REFERENCES "sessions"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -308,3 +395,21 @@ ALTER TABLE "audit_logs" ADD CONSTRAINT "audit_logs_actorUserId_fkey" FOREIGN KE
 
 -- AddForeignKey
 ALTER TABLE "notifications" ADD CONSTRAINT "notifications_userId_fkey" FOREIGN KEY ("userId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "encounters" ADD CONSTRAINT "encounters_patientUserId_fkey" FOREIGN KEY ("patientUserId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "encounters" ADD CONSTRAINT "encounters_psychologistUserId_fkey" FOREIGN KEY ("psychologistUserId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "clinical_evolutions" ADD CONSTRAINT "clinical_evolutions_patientUserId_fkey" FOREIGN KEY ("patientUserId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "clinical_evolutions" ADD CONSTRAINT "clinical_evolutions_psychologistUserId_fkey" FOREIGN KEY ("psychologistUserId") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "clinical_evolutions" ADD CONSTRAINT "clinical_evolutions_encounterId_fkey" FOREIGN KEY ("encounterId") REFERENCES "encounters"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "clinical_evolutions" ADD CONSTRAINT "clinical_evolutions_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES "sessions"("id") ON DELETE SET NULL ON UPDATE CASCADE;
