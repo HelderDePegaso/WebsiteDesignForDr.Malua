@@ -11,6 +11,7 @@ export interface CreateEvolutionInput {
   assessment?: string;
   plan?: string;
   mentalState?: string;
+  wellbeingLevel?: number;
   sessionNumber?: number;
   sessionId?: string;
   encounterId?: string;
@@ -41,7 +42,7 @@ export async function getPatientEvolutionRecord(patientUserId: string) {
     },
   });
 
-  // 3. Fetch all clinical evolution entries ordered chronologically (newest first or oldest first)
+  // 3. Fetch all clinical evolution entries ordered chronologically
   const evolutions = await prisma.clinicalEvolution.findMany({
     where: { patientUserId },
     orderBy: { evolutionDate: 'desc' },
@@ -108,6 +109,7 @@ export async function getPatientEvolutionRecord(patientUserId: string) {
       plan: ev.plan,
       summaryNote: ev.summaryNote,
       mentalState: ev.mentalState,
+      wellbeingLevel: ev.wellbeingLevel,
       evolutionDate: ev.evolutionDate.toISOString(),
       createdAt: ev.createdAt.toISOString(),
     })),
@@ -163,6 +165,15 @@ export async function createClinicalEvolution(input: CreateEvolutionInput) {
     sessionNumber = existingCount + 1;
   }
 
+  // Sanitize wellbeing level (0-10)
+  let wellbeingLevel: number | null = null;
+  if (input.wellbeingLevel !== undefined && input.wellbeingLevel !== null) {
+    const parsed = Number(input.wellbeingLevel);
+    if (!isNaN(parsed)) {
+      wellbeingLevel = Math.max(0, Math.min(10, parsed));
+    }
+  }
+
   const evolution = await prisma.clinicalEvolution.create({
     data: {
       patientUserId: input.patientUserId,
@@ -177,6 +188,7 @@ export async function createClinicalEvolution(input: CreateEvolutionInput) {
       assessment: input.assessment?.trim() || null,
       plan: input.plan?.trim() || null,
       mentalState: input.mentalState?.trim() || null,
+      wellbeingLevel,
       evolutionDate: input.evolutionDate ? new Date(input.evolutionDate) : new Date(),
     },
   });
@@ -185,6 +197,7 @@ export async function createClinicalEvolution(input: CreateEvolutionInput) {
     id: evolution.id,
     sessionNumber: evolution.sessionNumber,
     title: evolution.title,
+    wellbeingLevel: evolution.wellbeingLevel,
     evolutionDate: evolution.evolutionDate.toISOString(),
   };
 }

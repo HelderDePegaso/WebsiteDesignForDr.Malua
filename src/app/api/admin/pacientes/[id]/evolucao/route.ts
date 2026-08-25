@@ -55,6 +55,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       assessment: body.assessment,
       plan: body.plan,
       mentalState: body.mentalState,
+      wellbeingLevel: body.wellbeingLevel !== undefined && body.wellbeingLevel !== null ? Number(body.wellbeingLevel) : undefined,
       sessionNumber: body.sessionNumber ? Number(body.sessionNumber) : undefined,
       sessionId: body.sessionId || undefined,
       encounterId: body.encounterId || undefined,

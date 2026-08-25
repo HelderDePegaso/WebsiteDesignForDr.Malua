@@ -455,6 +455,7 @@ model ClinicalEvolution {
   plan               String?   @db.Text // Plano Terapêutico & TPC
   summaryNote        String    @db.Text // Resumo da Evolução
   mentalState        String?   @db.Text // Estado de Humor / Afeto
+  wellbeingLevel     Int?      // Nível de bem-estar de 0 a 10 (0 = mal-estar extremo, 10 = bem-estar pleno)
   evolutionDate      DateTime  @default(now()) @db.Timestamptz
   createdAt          DateTime  @default(now()) @db.Timestamptz
   updatedAt          DateTime  @updatedAt @db.Timestamptz

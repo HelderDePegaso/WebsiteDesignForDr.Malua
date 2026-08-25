@@ -5,7 +5,7 @@ import {
   Activity, TrendingUp, Plus, Trash2, Calendar, Brain,
   ClipboardList, CheckCircle2, AlertCircle, Loader2,
   ChevronDown, ChevronUp, Clock, Sparkles, X, Shield,
-  Stethoscope, FileText, HeartPulse, MessageSquare
+  Stethoscope, FileText, HeartPulse, MessageSquare, Smile, Frown, Meh
 } from 'lucide-react';
 import { useFetch, useMutation } from '@/hooks/useFetch';
 
@@ -22,6 +22,7 @@ interface EvolutionItem {
   plan: string | null;
   summaryNote: string;
   mentalState: string | null;
+  wellbeingLevel: number | null;
   evolutionDate: string;
   createdAt: string;
 }
@@ -77,6 +78,32 @@ const MENTAL_STATE_PRESETS = [
   'Motivado / Confiante',
 ];
 
+function getWellbeingMeta(level: number | null) {
+  if (level === null || level === undefined) return null;
+  if (level <= 3) {
+    return {
+      label: `${level}/10 — Sofrimento / Mal-Estar Acentuado`,
+      badgeClass: 'bg-red-500/10 text-red-700 border-red-500/20',
+      barClass: 'bg-red-500',
+      icon: Frown,
+    };
+  }
+  if (level <= 6) {
+    return {
+      label: `${level}/10 — Moderado / Em Evolução`,
+      badgeClass: 'bg-amber-500/10 text-amber-700 border-amber-500/20',
+      barClass: 'bg-amber-500',
+      icon: Meh,
+    };
+  }
+  return {
+    label: `${level}/10 — Bom / Excelente Bem-Estar`,
+    badgeClass: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20',
+    barClass: 'bg-emerald-500',
+    icon: Smile,
+  };
+}
+
 export default function ClinicalEvolutionTab({ patientId }: { patientId: string }) {
   const [showAddForm, setShowAddForm] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
@@ -91,6 +118,7 @@ export default function ClinicalEvolutionTab({ patientId }: { patientId: string 
   const [assessment, setAssessment] = useState('');
   const [plan, setPlan] = useState('');
   const [mentalState, setMentalState] = useState('');
+  const [wellbeingLevel, setWellbeingLevel] = useState<number>(5);
   const [evolutionDate, setEvolutionDate] = useState(new Date().toISOString().split('T')[0]);
   const [sessionNumber, setSessionNumber] = useState('');
 
@@ -107,6 +135,7 @@ export default function ClinicalEvolutionTab({ patientId }: { patientId: string 
       assessment?: string;
       plan?: string;
       mentalState?: string;
+      wellbeingLevel?: number;
       evolutionDate?: string;
       sessionNumber?: number;
     },
@@ -140,6 +169,7 @@ export default function ClinicalEvolutionTab({ patientId }: { patientId: string 
       assessment: assessment || undefined,
       plan: plan || undefined,
       mentalState: mentalState || undefined,
+      wellbeingLevel,
       evolutionDate: evolutionDate || undefined,
       sessionNumber: sessionNumber ? Number(sessionNumber) : undefined,
     });
@@ -153,6 +183,7 @@ export default function ClinicalEvolutionTab({ patientId }: { patientId: string 
       setAssessment('');
       setPlan('');
       setMentalState('');
+      setWellbeingLevel(5);
       setShowAddForm(false);
       refetch();
     }
@@ -197,6 +228,8 @@ export default function ClinicalEvolutionTab({ patientId }: { patientId: string 
   const evolutions = record?.evolutions || [];
   const activeEncounter = record?.activeEncounter;
   const stats = record?.stats;
+  const latestWellbeing = evolutions.length > 0 ? evolutions[0].wellbeingLevel : null;
+  const latestWellbeingMeta = getWellbeingMeta(latestWellbeing);
 
   return (
     <div className="space-y-6">
@@ -259,21 +292,31 @@ export default function ClinicalEvolutionTab({ patientId }: { patientId: string 
 
       {/* Header Action & Stats */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-xs">
-        <div className="flex items-center gap-4 text-xs">
+        <div className="flex flex-wrap items-center gap-4 text-xs">
           <div className="flex items-center gap-2 text-[var(--foreground)] font-semibold">
             <TrendingUp className="w-4 h-4 text-[var(--primary)]" />
             <span>Total de Registos: <b>{stats?.totalEvolutions ?? 0}</b></span>
           </div>
+
+          {latestWellbeingMeta && (
+            <div className="flex items-center gap-2 border-l border-[var(--border)] pl-4">
+              <span className="text-[var(--muted-foreground)]">Último Bem-Estar:</span>
+              <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${latestWellbeingMeta.badgeClass}`}>
+                {latestWellbeingMeta.label}
+              </span>
+            </div>
+          )}
+
           {stats?.firstSessionDate && (
-            <span className="text-[var(--muted-foreground)] hidden sm:inline">
-              · Início em <b>{formatDate(stats.firstSessionDate)}</b>
+            <span className="text-[var(--muted-foreground)] hidden md:inline border-l border-[var(--border)] pl-4">
+              Início em <b>{formatDate(stats.firstSessionDate)}</b>
             </span>
           )}
         </div>
 
         <button
           onClick={() => setShowAddForm(!showAddForm)}
-          className="flex items-center gap-2 px-4 py-2 bg-[var(--primary)] text-white text-xs font-semibold rounded-xl shadow-xs hover:opacity-90 transition-all cursor-pointer"
+          className="flex items-center gap-2 px-4 py-2 bg-[var(--primary)] text-white text-xs font-semibold rounded-xl shadow-xs hover:opacity-90 transition-all cursor-pointer shrink-0"
         >
           {showAddForm ? (
             <>
@@ -339,6 +382,62 @@ export default function ClinicalEvolutionTab({ patientId }: { patientId: string 
             </div>
           </div>
 
+          {/* Wellbeing Scale (0 to 10) */}
+          <div className="bg-[var(--background)] border border-[var(--border)] rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-[var(--foreground)] flex items-center gap-2">
+                <HeartPulse className="w-4 h-4 text-[var(--primary)]" />
+                Escala de Bem-Estar / Mal-Estar do Paciente (0 a 10)
+              </label>
+              {(() => {
+                const meta = getWellbeingMeta(wellbeingLevel);
+                return meta ? (
+                  <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${meta.badgeClass}`}>
+                    {meta.label}
+                  </span>
+                ) : null;
+              })()}
+            </div>
+
+            <p className="text-[11px] text-[var(--muted-foreground)]">
+              Quanto <b>maior</b> o número, <b>maior o bem-estar</b> do paciente (0 = Mal-estar extremo/sofrimento · 10 = Bem-estar pleno).
+            </p>
+
+            {/* Score Selector Buttons (0-10) */}
+            <div className="grid grid-cols-11 gap-1">
+              {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => {
+                const isSelected = wellbeingLevel === num;
+                let bgClass = 'bg-[var(--card)] text-[var(--muted-foreground)] border-[var(--border)]';
+                if (isSelected) {
+                  if (num <= 3) bgClass = 'bg-red-600 text-white border-red-600 font-bold shadow-sm';
+                  else if (num <= 6) bgClass = 'bg-amber-500 text-white border-amber-500 font-bold shadow-sm';
+                  else bgClass = 'bg-emerald-600 text-white border-emerald-600 font-bold shadow-sm';
+                }
+                return (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => setWellbeingLevel(num)}
+                    className={`py-2 text-xs font-semibold rounded-lg border text-center transition-all cursor-pointer hover:border-[var(--primary)] ${bgClass}`}
+                  >
+                    {num}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Slider visual fallback */}
+            <input
+              type="range"
+              min="0"
+              max="10"
+              step="1"
+              value={wellbeingLevel}
+              onChange={(e) => setWellbeingLevel(Number(e.target.value))}
+              className="w-full accent-[var(--primary)] cursor-pointer"
+            />
+          </div>
+
           {/* Mental State Presets */}
           <div className="space-y-1.5">
             <label className={labelClass}>Estado Mental / Humor Observado</label>
@@ -382,10 +481,10 @@ export default function ClinicalEvolutionTab({ patientId }: { patientId: string 
             />
           </div>
 
-          {/* SOAP Model Structured Fields (Accordion style) */}
+          {/* SOAP Model Structured Fields */}
           <div className="space-y-4 pt-2 border-t border-[var(--border)]">
             <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)] flex items-center gap-1.5">
-              <ClipboardList className="w-3.5 h-3.5" /> Modelo SOAP (Registo Estruturado Opções)
+              <ClipboardList className="w-3.5 h-3.5" /> Modelo SOAP (Registo Estruturado Opcional)
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -481,9 +580,10 @@ export default function ClinicalEvolutionTab({ patientId }: { patientId: string 
         </div>
       ) : (
         <div className="relative pl-6 space-y-6 before:absolute before:left-2.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-[var(--border)]">
-          {evolutions.map((ev, index) => {
+          {evolutions.map((ev) => {
             const isExpanded = !!expandedIds[ev.id];
             const hasSOAP = ev.subjective || ev.objective || ev.assessment || ev.plan;
+            const wbMeta = getWellbeingMeta(ev.wellbeingLevel);
 
             return (
               <div key={ev.id} className="relative group">
@@ -511,7 +611,12 @@ export default function ClinicalEvolutionTab({ patientId }: { patientId: string 
                       <h4 className="text-sm font-serif font-bold text-[var(--foreground)]">{ev.title}</h4>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {wbMeta && (
+                        <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${wbMeta.badgeClass}`}>
+                          Bem-Estar: {wbMeta.label}
+                        </span>
+                      )}
                       {ev.mentalState && (
                         <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-purple-500/10 text-purple-700 border border-purple-500/20">
                           {ev.mentalState}
@@ -531,6 +636,24 @@ export default function ClinicalEvolutionTab({ patientId }: { patientId: string 
                       </button>
                     </div>
                   </div>
+
+                  {/* Wellbeing Visual Meter */}
+                  {ev.wellbeingLevel !== null && ev.wellbeingLevel !== undefined && (
+                    <div className="space-y-1 bg-[var(--background)] border border-[var(--border)] rounded-xl p-3">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-[var(--muted-foreground)] flex items-center gap-1.5">
+                          <HeartPulse className="w-3.5 h-3.5 text-[var(--primary)]" /> Nível de Bem-Estar
+                        </span>
+                        <span className="font-bold text-[var(--foreground)]">{ev.wellbeingLevel} / 10</span>
+                      </div>
+                      <div className="w-full bg-[var(--border)] rounded-full h-2 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${wbMeta?.barClass || 'bg-[var(--primary)]'}`}
+                          style={{ width: `${(ev.wellbeingLevel / 10) * 100}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {/* Summary Note */}
                   <div className="text-xs text-[var(--foreground)] bg-[var(--background)] border border-[var(--border)] rounded-xl p-3.5 leading-relaxed">
