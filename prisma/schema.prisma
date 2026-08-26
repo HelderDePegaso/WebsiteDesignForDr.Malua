@@ -103,9 +103,10 @@ model User {
   passwordHash String
   role         UserRole
   status       UserStatus @default(ACTIVE)
-  birthDate    DateTime?  @db.Date
-  gender       Gender?
-  lastLoginAt  DateTime?  @db.Timestamptz
+  birthDate       DateTime?  @db.Date
+  gender          Gender?
+  isNewViaBooking Boolean    @default(false)
+  lastLoginAt     DateTime?  @db.Timestamptz
   createdAt    DateTime   @default(now()) @db.Timestamptz
   updatedAt    DateTime   @updatedAt @db.Timestamptz
 

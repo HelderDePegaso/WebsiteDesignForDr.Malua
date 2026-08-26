@@ -240,6 +240,34 @@ export async function updateSessionStatus(
   }
 
   if (toStatus === SessionStatus.CONFIRMED) {
+    // Check if patient was newly created via booking and is currently INACTIVE
+    const sessionWithPatient = await prisma.session.findUnique({
+      where: { id: sessionId },
+      select: {
+        patientUserId: true,
+        patient: {
+          select: {
+            id: true,
+            status: true,
+            isNewViaBooking: true,
+          },
+        },
+      },
+    });
+
+    if (sessionWithPatient?.patient) {
+      const p = sessionWithPatient.patient;
+      if (p.isNewViaBooking === true && p.status === UserStatus.INACTIVE) {
+        await prisma.user.update({
+          where: { id: p.id },
+          data: {
+            status: UserStatus.ACTIVE,
+            isNewViaBooking: false,
+          },
+        });
+      }
+    }
+
     // TODO: Notificar o solicitante/paciente sobre a confirmação do pedido
     updateData.confirmedAt = now;
   } else if (toStatus === SessionStatus.IN_PROGRESS) {
@@ -331,6 +359,7 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
         passwordHash: defaultPassword,
         role: UserRole.PATIENT,
         status: UserStatus.INACTIVE, // Pending confirmation
+        isNewViaBooking: true,       // Marked as new user via booking
         patientProfile: {
           create: {
             patientCode,
