@@ -96,6 +96,7 @@ export async function getAgendaByDate(query: AgendaQuery) {
 
     // Check if a session is booked in this slot
     const session = sessions.find((s) => {
+      if (!s.scheduledStartAt) return false;
       const sStart = new Date(s.scheduledStartAt);
       return sStart.getHours() === hour;
     });
@@ -224,7 +225,7 @@ export async function createBooking(data: {
     modality: session.modality,
     status: session.status,
     serviceAreaName: session.serviceArea?.name || null,
-    scheduledStartAt: session.scheduledStartAt.toISOString(),
-    scheduledEndAt: session.scheduledEndAt.toISOString(),
+    scheduledStartAt: session.scheduledStartAt ? session.scheduledStartAt.toISOString() : null,
+    scheduledEndAt: session.scheduledEndAt ? session.scheduledEndAt.toISOString() : null,
   };
 }

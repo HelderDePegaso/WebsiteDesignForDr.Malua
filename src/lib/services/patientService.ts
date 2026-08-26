@@ -80,7 +80,7 @@ export async function getPatients(query: PatientListQuery) {
     emergencyContactPhone: p.patientProfile?.emergencyContactPhone || null,
     onboardingStatus: p.patientProfile?.onboardingStatus || null,
     totalSessions: p._count.patientSessions,
-    lastSessionDate: p.patientSessions[0]?.scheduledStartAt.toISOString() || null,
+    lastSessionDate: p.patientSessions[0]?.scheduledStartAt ? p.patientSessions[0].scheduledStartAt.toISOString() : null,
     lastSessionStatus: p.patientSessions[0]?.status || null,
     createdAt: p.createdAt.toISOString(),
   }));
@@ -145,8 +145,8 @@ export async function getPatientById(patientId: string) {
     sessions: patient.patientSessions.map((s) => ({
       id: s.id,
       sessionNumber: s.sessionNumber,
-      scheduledStartAt: s.scheduledStartAt.toISOString(),
-      scheduledEndAt: s.scheduledEndAt.toISOString(),
+      scheduledStartAt: s.scheduledStartAt ? s.scheduledStartAt.toISOString() : null,
+      scheduledEndAt: s.scheduledEndAt ? s.scheduledEndAt.toISOString() : null,
       modality: s.modality,
       status: s.status,
       serviceAreaName: s.serviceArea?.name || null,
@@ -176,7 +176,7 @@ export async function getPatientById(patientId: string) {
 /**
  * Generates the next sequential patient code (PAT-XXXX).
  */
-async function generateNextPatientCode(): Promise<string> {
+export async function generateNextPatientCode(): Promise<string> {
   const last = await prisma.patientProfile.findFirst({
     where: { patientCode: { startsWith: 'PAT-' } },
     orderBy: { patientCode: 'desc' },

@@ -254,8 +254,8 @@ model Session {
   serviceAreaId            String?         @db.Uuid
   modality                 SessionModality
   status                   SessionStatus   @default(REQUESTED)
-  scheduledStartAt         DateTime        @db.Timestamptz
-  scheduledEndAt           DateTime        @db.Timestamptz
+  scheduledStartAt         DateTime?       @db.Timestamptz
+  scheduledEndAt           DateTime?       @db.Timestamptz
   requestedAt              DateTime        @default(now()) @db.Timestamptz
   confirmedAt              DateTime?       @db.Timestamptz
   startedAt                DateTime?       @db.Timestamptz

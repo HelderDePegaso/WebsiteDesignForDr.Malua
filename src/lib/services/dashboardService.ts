@@ -21,8 +21,8 @@ export interface DashboardStats {
   todayAgendaList: Array<{
     id: string;
     sessionNumber: number;
-    scheduledStartAt: string;
-    scheduledEndAt: string;
+    scheduledStartAt: string | null;
+    scheduledEndAt: string | null;
     patientName: string;
     patientEmail: string | null;
     modality: SessionModality;
@@ -72,9 +72,9 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   const presentialToday = sessionsTodayList.filter((s) => s.modality === SessionModality.PRESENTIAL).length;
 
   // Find next upcoming session today
-  const nextSession = sessionsTodayList.find((s) => new Date(s.scheduledStartAt) >= now);
+  const nextSession = sessionsTodayList.find((s) => s.scheduledStartAt && new Date(s.scheduledStartAt) >= now);
   let nextSessionTime: string | null = null;
-  if (nextSession) {
+  if (nextSession && nextSession.scheduledStartAt) {
     const d = new Date(nextSession.scheduledStartAt);
     nextSessionTime = d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
   }
@@ -150,8 +150,8 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   const formattedTodayAgenda = sessionsTodayList.map((s) => ({
     id: s.id,
     sessionNumber: s.sessionNumber,
-    scheduledStartAt: s.scheduledStartAt.toISOString(),
-    scheduledEndAt: s.scheduledEndAt.toISOString(),
+    scheduledStartAt: s.scheduledStartAt ? s.scheduledStartAt.toISOString() : '',
+    scheduledEndAt: s.scheduledEndAt ? s.scheduledEndAt.toISOString() : '',
     patientName: s.patient.fullName,
     patientEmail: s.patient.email,
     modality: s.modality,

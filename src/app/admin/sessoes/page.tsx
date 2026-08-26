@@ -22,8 +22,8 @@ interface SessionItem {
   serviceAreaName: string | null;
   modality: SessionModality;
   status: SessionStatus;
-  scheduledStartAt: string;
-  scheduledEndAt: string;
+  scheduledStartAt: string | null;
+  scheduledEndAt: string | null;
   notesCount: number;
   latestNote: string | null;
   documentsCount: number;
@@ -63,8 +63,10 @@ const STATUS_TRANSITIONS: Record<SessionStatus, { label: string; next: SessionSt
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
-function formatDateTime(iso: string) {
+function formatDateTime(iso: string | null) {
+  if (!iso) return 'A definir pelo clínico';
   const d = new Date(iso);
+  if (isNaN(d.getTime())) return 'A definir pelo clínico';
   const today = new Date();
   const isToday = d.toDateString() === today.toDateString();
   const time = d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });

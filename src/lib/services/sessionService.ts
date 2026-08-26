@@ -1,5 +1,7 @@
 import prisma from '@/lib/prisma';
-import { SessionStatus, SessionModality, Prisma } from '@prisma/client';
+import { SessionStatus, SessionModality, UserRole, UserStatus, PatientOnboardingStatus, Prisma } from '@prisma/client';
+import bcrypt from 'bcryptjs';
+import { generateNextPatientCode } from './patientService';
 
 export interface SessionFilterQuery {
   todayOnly?: boolean;
@@ -14,9 +16,20 @@ export interface CreateSessionInput {
   patientUserId: string;
   serviceAreaId?: string;
   modality: SessionModality;
-  scheduledStartAt: Date | string;
-  scheduledEndAt: Date | string;
+  scheduledStartAt?: Date | string | null;
+  scheduledEndAt?: Date | string | null;
   cancellationReason?: string;
+}
+
+export interface PublicBookingInput {
+  fullName: string;
+  email: string;
+  phone?: string;
+  serviceAreaId?: string;
+  serviceAreaName?: string;
+  modality?: SessionModality;
+  scheduledStartAt?: Date | string | null;
+  message?: string;
 }
 
 /**
@@ -25,8 +38,13 @@ export interface CreateSessionInput {
 export async function getSessions(filters: SessionFilterQuery) {
   const where: Prisma.SessionWhereInput = {};
 
-  // Date filtering
-  if (filters.todayOnly) {
+  // Status filter
+  if (filters.status) {
+    where.status = filters.status;
+  }
+
+  // Date filtering: if status is explicitly REQUESTED, do not restrict strictly to today unless requested
+  if (filters.todayOnly && filters.status !== SessionStatus.REQUESTED) {
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
     const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
@@ -41,11 +59,6 @@ export async function getSessions(filters: SessionFilterQuery) {
       endD.setHours(23, 59, 59, 999);
       where.scheduledStartAt.lte = endD;
     }
-  }
-
-  // Status filter
-  if (filters.status) {
-    where.status = filters.status;
   }
 
   // Modality filter
@@ -99,8 +112,8 @@ export async function getSessions(filters: SessionFilterQuery) {
     serviceAreaName: s.serviceArea?.name || null,
     modality: s.modality,
     status: s.status,
-    scheduledStartAt: s.scheduledStartAt.toISOString(),
-    scheduledEndAt: s.scheduledEndAt.toISOString(),
+    scheduledStartAt: s.scheduledStartAt ? s.scheduledStartAt.toISOString() : null,
+    scheduledEndAt: s.scheduledEndAt ? s.scheduledEndAt.toISOString() : null,
     startedAt: s.startedAt?.toISOString() || null,
     endedAt: s.endedAt?.toISOString() || null,
     cancelledAt: s.cancelledAt?.toISOString() || null,
@@ -158,8 +171,8 @@ export async function getSessionById(sessionId: string) {
     serviceAreaName: session.serviceArea?.name || null,
     modality: session.modality,
     status: session.status,
-    scheduledStartAt: session.scheduledStartAt.toISOString(),
-    scheduledEndAt: session.scheduledEndAt.toISOString(),
+    scheduledStartAt: session.scheduledStartAt ? session.scheduledStartAt.toISOString() : null,
+    scheduledEndAt: session.scheduledEndAt ? session.scheduledEndAt.toISOString() : null,
     startedAt: session.startedAt?.toISOString() || null,
     endedAt: session.endedAt?.toISOString() || null,
     cancelledAt: session.cancelledAt?.toISOString() || null,
@@ -213,7 +226,7 @@ export async function updateSessionStatus(
     status: toStatus,
   };
 
-  if (toStatus === SessionStatus.CONFIRMED && !currentSession.status) {
+  if (toStatus === SessionStatus.CONFIRMED) {
     updateData.confirmedAt = now;
   } else if (toStatus === SessionStatus.IN_PROGRESS) {
     updateData.startedAt = now;
@@ -268,5 +281,141 @@ export async function createSessionNote(
     sessionId: note.sessionId,
     content: note.content,
     createdAt: note.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Creates a public appointment booking request submitted from the homepage (#contacto).
+ * If date/time is NOT provided by frontend, scheduledStartAt and scheduledEndAt remain null.
+ */
+export async function createPublicBookingRequest(input: PublicBookingInput) {
+  const email = input.email.trim().toLowerCase();
+  const fullName = input.fullName.trim();
+  const phone = input.phone?.trim() || null;
+
+  // 1. Find or create patient user
+  let patientUser = await prisma.user.findFirst({
+    where: {
+      OR: [
+        { email },
+        ...(phone ? [{ phone }] : []),
+      ],
+      role: UserRole.PATIENT,
+    },
+    include: { patientProfile: true },
+  });
+
+  if (!patientUser) {
+    const patientCode = await generateNextPatientCode();
+    const defaultPassword = await bcrypt.hash('Paciente.123!', 10);
+
+    patientUser = await prisma.user.create({
+      data: {
+        fullName,
+        email,
+        phone,
+        passwordHash: defaultPassword,
+        role: UserRole.PATIENT,
+        status: UserStatus.INACTIVE, // Pending confirmation
+        patientProfile: {
+          create: {
+            patientCode,
+            onboardingStatus: PatientOnboardingStatus.PENDING,
+          },
+        },
+      },
+      include: { patientProfile: true },
+    });
+  }
+
+  // 2. Find psychologist/admin user
+  const adminUser = await prisma.user.findFirst({
+    where: { role: UserRole.ADMIN },
+    orderBy: { createdAt: 'asc' },
+  });
+  if (!adminUser) throw new Error('Utilizador Administrador não encontrado.');
+
+  // 3. Resolve service area if provided by ID or by name search
+  let serviceAreaId: string | null = null;
+  if (input.serviceAreaId) {
+    const area = await prisma.serviceArea.findUnique({ where: { id: input.serviceAreaId } });
+    if (area) serviceAreaId = area.id;
+  } else if (input.serviceAreaName) {
+    const area = await prisma.serviceArea.findFirst({
+      where: { name: { contains: input.serviceAreaName, mode: 'insensitive' } },
+    });
+    if (area) serviceAreaId = area.id;
+  }
+
+  // 4. Process optional start & end date
+  let scheduledStartAt: Date | null = null;
+  let scheduledEndAt: Date | null = null;
+
+  if (input.scheduledStartAt) {
+    const parsed = new Date(input.scheduledStartAt);
+    if (!isNaN(parsed.getTime())) {
+      scheduledStartAt = parsed;
+      scheduledEndAt = new Date(parsed.getTime() + 50 * 60 * 1000);
+    }
+  }
+
+  // 5. Create Session with status REQUESTED
+  const modality = input.modality || SessionModality.ONLINE;
+
+  const session = await prisma.session.create({
+    data: {
+      patientUserId: patientUser.id,
+      psychologistUserId: adminUser.id,
+      serviceAreaId,
+      modality,
+      status: SessionStatus.REQUESTED,
+      scheduledStartAt,
+      scheduledEndAt,
+      createdByUserId: patientUser.id,
+      ...(input.message?.trim()
+        ? {
+            notes: {
+              create: {
+                psychologistUserId: adminUser.id,
+                content: `[Pedido de Agendamento Público]: ${input.message.trim()}`,
+              },
+            },
+          }
+        : {}),
+      statusHistory: {
+        create: {
+          fromStatus: null,
+          toStatus: SessionStatus.REQUESTED,
+          changedByUserId: patientUser.id,
+          reason: 'Pedido de consulta registado via formulário público de contacto.',
+        },
+      },
+    },
+    include: {
+      patient: true,
+      serviceArea: true,
+    },
+  });
+
+  // 6. Create Notification for Admin
+  const dateInfo = scheduledStartAt
+    ? `para ${scheduledStartAt.toLocaleDateString('pt-PT')} às ${scheduledStartAt.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })}`
+    : 'com data/horário a definir pelo clínico';
+
+  await prisma.notification.create({
+    data: {
+      userId: adminUser.id,
+      type: 'APPOINTMENT',
+      title: '🗓️ Nova Consulta Solicitada',
+      message: `${fullName} solicitou uma consulta (${modality === 'ONLINE' ? 'Online' : 'Presencial'}) ${dateInfo}.`,
+    },
+  });
+
+  return {
+    id: session.id,
+    sessionNumber: session.sessionNumber,
+    patientName: session.patient.fullName,
+    status: session.status,
+    scheduledStartAt: session.scheduledStartAt ? session.scheduledStartAt.toISOString() : null,
   };
 }

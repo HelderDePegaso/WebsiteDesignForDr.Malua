@@ -36,20 +36,21 @@ export async function GET(req: NextRequest) {
     });
 
     const queue = onlineSessions.map((s) => {
-      const startTime = new Date(s.scheduledStartAt);
+      const startTime = s.scheduledStartAt ? new Date(s.scheduledStartAt) : null;
+      const endTime = s.scheduledEndAt ? new Date(s.scheduledEndAt) : null;
       const isNow = s.status === SessionStatus.IN_PROGRESS ||
-        (startTime <= now && new Date(s.scheduledEndAt) >= now);
+        (!!startTime && !!endTime && startTime <= now && endTime >= now);
 
       return {
         id: s.id,
         sessionNumber: s.sessionNumber,
         patientName: s.patient.fullName,
         patientEmail: s.patient.email,
-        scheduledStartAt: s.scheduledStartAt.toISOString(),
-        scheduledEndAt: s.scheduledEndAt.toISOString(),
+        scheduledStartAt: s.scheduledStartAt ? s.scheduledStartAt.toISOString() : null,
+        scheduledEndAt: s.scheduledEndAt ? s.scheduledEndAt.toISOString() : null,
         status: s.status,
         isNow,
-        formattedTime: startTime.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }),
+        formattedTime: startTime ? startTime.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }) : 'A definir',
       };
     });
 
