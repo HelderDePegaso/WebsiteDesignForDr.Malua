@@ -8,8 +8,11 @@ export async function POST(req: NextRequest) {
     if (!body.nome?.trim()) {
       return NextResponse.json({ success: false, message: 'O nome completo é obrigatório.' }, { status: 400 });
     }
-    if (!body.email?.trim()) {
-      return NextResponse.json({ success: false, message: 'O e-mail é obrigatório.' }, { status: 400 });
+    if (!body.telefone?.trim()) {
+      return NextResponse.json({ success: false, message: 'O número de telefone é obrigatório.' }, { status: 400 });
+    }
+    if (!body.mensagem?.trim()) {
+      return NextResponse.json({ success: false, message: 'A mensagem / motivo da consulta é obrigatória.' }, { status: 400 });
     }
 
     // Process requested date/time WITHOUT ANY DEFAULT FALLBACK.
@@ -31,12 +34,12 @@ export async function POST(req: NextRequest) {
 
     const booking = await createPublicBookingRequest({
       fullName: body.nome,
-      email: body.email,
+      email: body.email?.trim() || undefined,
       phone: body.telefone,
       serviceAreaId: body.serviceAreaId,
       serviceAreaName: body.servico,
       modality: body.modalidade === 'PRESENTIAL' ? 'PRESENTIAL' : 'ONLINE',
-      scheduledStartAt, // null if not provided
+      scheduledStartAt, // null if not provided by user
       message: body.mensagem,
     });
 

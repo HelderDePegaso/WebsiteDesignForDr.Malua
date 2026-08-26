@@ -4,7 +4,8 @@ import React, { useState, useCallback } from 'react';
 import {
   Layers, Clock, CheckCircle2, PlayCircle, CheckCheck, XCircle, UserX,
   Calendar, Video, MapPin, Search, Filter, ToggleLeft, ToggleRight,
-  ChevronDown, Loader2, RefreshCw, WifiOff, SlidersHorizontal,
+  ChevronDown, Loader2, RefreshCw, WifiOff, SlidersHorizontal, Eye,
+  Phone, Mail, MessageSquare, X,
 } from 'lucide-react';
 import { useFetch, useMutation } from '@/hooks/useFetch';
 import { SessionStatus, SessionModality } from '@prisma/client';
@@ -99,7 +100,7 @@ interface Filters {
 }
 
 const DEFAULT_FILTERS: Filters = {
-  todayOnly: true,
+  todayOnly: false,
   startDate: '',
   endDate: '',
   modality: 'ALL',
@@ -112,10 +113,11 @@ const DEFAULT_FILTERS: Filters = {
 interface SessionCardProps {
   session: SessionItem;
   onStatusChange: (id: string, status: SessionStatus, reason?: string) => void;
+  onOpenRequestedModal: (session: SessionItem) => void;
   updating: boolean;
 }
 
-function SessionCard({ session, onStatusChange, updating }: SessionCardProps) {
+function SessionCard({ session, onStatusChange, onOpenRequestedModal, updating }: SessionCardProps) {
   const [expanded, setExpanded] = useState(false);
   const transitions = STATUS_TRANSITIONS[session.status] || [];
 
@@ -150,8 +152,8 @@ function SessionCard({ session, onStatusChange, updating }: SessionCardProps) {
 
       {/* Footer */}
       <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between text-[10px] text-[var(--muted-foreground)]">
-        <span className="flex items-center gap-1">
-          <Calendar className="w-3 h-3" />
+        <span className="flex items-center gap-1 font-medium">
+          <Calendar className="w-3 h-3 text-[var(--primary)]" />
           {formatDateTime(session.scheduledStartAt)}
         </span>
         <div className="flex items-center gap-1 text-[10px] text-[var(--muted-foreground)]">
@@ -161,7 +163,17 @@ function SessionCard({ session, onStatusChange, updating }: SessionCardProps) {
       </div>
 
       {/* Actions */}
-      {transitions.length > 0 && (
+      {session.status === 'REQUESTED' ? (
+        <div className="pt-2 border-t border-[var(--border)]">
+          <button
+            onClick={() => onOpenRequestedModal(session)}
+            className="w-full flex items-center justify-center gap-1.5 text-xs font-semibold py-2 px-3 bg-amber-500/10 text-amber-700 border border-amber-500/30 rounded-lg hover:bg-amber-500/20 transition-all cursor-pointer shadow-2xs"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span>Ver Pedido</span>
+          </button>
+        </div>
+      ) : transitions.length > 0 ? (
         <div className="pt-2 border-t border-[var(--border)] space-y-1.5">
           <button
             onClick={() => setExpanded(!expanded)}
@@ -193,7 +205,230 @@ function SessionCard({ session, onStatusChange, updating }: SessionCardProps) {
             </div>
           )}
         </div>
-      )}
+      ) : null}
+    </div>
+  );
+}
+
+// ── Requested Session Modal ─────────────────────────────────────────────
+
+interface RequestedSessionModalProps {
+  session: SessionItem;
+  onClose: () => void;
+  onConfirm: (session: SessionItem, scheduledStartAt: string | null, scheduledEndAt: string | null) => void;
+  onCancel: (session: SessionItem, reason?: string) => void;
+  updating: boolean;
+}
+
+function RequestedSessionModal({ session, onClose, onConfirm, onCancel, updating }: RequestedSessionModalProps) {
+  const initialDate = session.scheduledStartAt ? session.scheduledStartAt.split('T')[0] : '';
+  const initialTime = session.scheduledStartAt ? session.scheduledStartAt.split('T')[1]?.slice(0, 5) : '';
+
+  const [date, setDate] = useState(initialDate);
+  const [startTime, setStartTime] = useState(initialTime || '');
+  const [endTime, setEndTime] = useState('');
+  const [cancelReason, setCancelReason] = useState('');
+  const [showCancelReason, setShowCancelReason] = useState(false);
+
+  const handleConfirm = () => {
+    let startIso: string | null = null;
+    let endIso: string | null = null;
+
+    if (date && startTime) {
+      startIso = new Date(`${date}T${startTime}:00`).toISOString();
+      if (endTime) {
+        endIso = new Date(`${date}T${endTime}:00`).toISOString();
+      } else {
+        const s = new Date(`${date}T${startTime}:00`);
+        endIso = new Date(s.getTime() + 50 * 60 * 1000).toISOString();
+      }
+    }
+
+    // TODO: Notificar o solicitante/paciente sobre a confirmação do pedido
+    onConfirm(session, startIso, endIso);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-fadeIn">
+      <div className="bg-[var(--card)] border border-[var(--border)] rounded-2xl max-w-lg w-full p-6 space-y-6 shadow-2xl">
+        {/* Header */}
+        <div className="flex items-start justify-between border-b border-[var(--border)] pb-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-mono font-bold text-[var(--primary)] bg-[var(--primary)]/10 px-2 py-0.5 rounded">
+                Sessão #{session.sessionNumber}
+              </span>
+              <span className="text-xs font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-700 border border-amber-500/20">
+                ● Solicitada
+              </span>
+            </div>
+            <h2 className="text-lg font-serif font-bold text-[var(--foreground)] mt-1">
+              Detalhes da Consulta Solicitada
+            </h2>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Patient & Request Details */}
+        <div className="space-y-4 text-xs">
+          {/* Patient Info */}
+          <div className="bg-[var(--background)] border border-[var(--border)] rounded-xl p-4 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-sm text-[var(--foreground)]">{session.patientName}</span>
+              {session.patientCode && (
+                <span className="font-mono text-[10px] bg-[var(--secondary)] px-2 py-0.5 rounded text-[var(--muted-foreground)]">
+                  {session.patientCode}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-[var(--muted-foreground)]">
+              <p className="flex items-center gap-1.5 text-emerald-700 font-semibold">
+                <Phone className="w-3.5 h-3.5 shrink-0" />
+                <span>{session.patientPhone || 'Telefone não informado'}</span>
+              </p>
+              <p className="flex items-center gap-1.5 truncate">
+                <Mail className="w-3.5 h-3.5 shrink-0 text-[var(--primary)]" />
+                <span>{session.patientEmail || 'Email não informado'}</span>
+              </p>
+            </div>
+          </div>
+
+          {/* Service & Modality */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="bg-[var(--background)] border border-[var(--border)] rounded-xl p-3 space-y-1">
+              <span className="text-[10px] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">Serviço</span>
+              <p className="font-semibold text-[var(--foreground)]">{session.serviceAreaName || 'Consulta Geral'}</p>
+            </div>
+            <div className="bg-[var(--background)] border border-[var(--border)] rounded-xl p-3 space-y-1">
+              <span className="text-[10px] font-bold text-[var(--muted-foreground)] uppercase tracking-wider">Modalidade</span>
+              <p className="font-semibold text-[var(--foreground)] flex items-center gap-1">
+                {session.modality === 'ONLINE' ? <Video className="w-3.5 h-3.5 text-indigo-600" /> : <MapPin className="w-3.5 h-3.5 text-emerald-600" />}
+                {session.modality === 'ONLINE' ? 'Online' : 'Presencial'}
+              </p>
+            </div>
+          </div>
+
+          {/* Patient Message / Reason */}
+          {session.latestNote && (
+            <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-3.5 space-y-1">
+              <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider flex items-center gap-1">
+                <MessageSquare className="w-3.5 h-3.5" /> Mensagem do Solicitante
+              </span>
+              <p className="text-[var(--foreground)] leading-relaxed italic bg-[var(--card)] p-2.5 rounded-lg border border-[var(--border)]">
+                {session.latestNote}
+              </p>
+            </div>
+          )}
+
+          {/* Schedule Adjuster */}
+          <div className="bg-[var(--card)] border-2 border-[var(--primary)]/30 rounded-xl p-4 space-y-3">
+            <div className="flex items-center gap-2 text-[var(--primary)] font-bold font-serif text-xs">
+              <Calendar className="w-4 h-4" />
+              <span>Ajustar Data e Horário da Consulta</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[10px] font-semibold text-[var(--muted-foreground)] mb-1 uppercase">Data</label>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-[var(--background)] border border-[var(--border)] rounded-lg text-xs focus:ring-1 focus:ring-[var(--primary)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-[var(--muted-foreground)] mb-1 uppercase">Hora Início</label>
+                <input
+                  type="time"
+                  value={startTime}
+                  onChange={(e) => setStartTime(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-[var(--background)] border border-[var(--border)] rounded-lg text-xs focus:ring-1 focus:ring-[var(--primary)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-[var(--muted-foreground)] mb-1 uppercase">Hora Fim</label>
+                <input
+                  type="time"
+                  value={endTime}
+                  onChange={(e) => setEndTime(e.target.value)}
+                  className="w-full px-2.5 py-1.5 bg-[var(--background)] border border-[var(--border)] rounded-lg text-xs focus:ring-1 focus:ring-[var(--primary)]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Cancellation reason input if clicking cancel */}
+          {showCancelReason && (
+            <div className="space-y-2 bg-red-500/5 border border-red-500/20 p-3 rounded-xl animate-fadeIn">
+              <label className="block text-[10px] font-bold text-red-700 uppercase">Motivo do Cancelamento</label>
+              <textarea
+                rows={2}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="Indique o motivo da rejeição do pedido..."
+                className="w-full p-2 bg-[var(--background)] border border-[var(--border)] rounded-lg text-xs focus:ring-1 focus:ring-red-500"
+              />
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowCancelReason(false)}
+                  className="px-3 py-1 text-xs font-semibold text-[var(--muted-foreground)] cursor-pointer"
+                >
+                  Voltar
+                </button>
+                <button
+                  type="button"
+                  disabled={updating}
+                  onClick={() => onCancel(session, cancelReason)}
+                  className="px-3 py-1 bg-red-600 text-white rounded-lg text-xs font-semibold hover:bg-red-700 cursor-pointer disabled:opacity-50"
+                >
+                  Confirmar Cancelamento
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Modal Actions */}
+        {!showCancelReason && (
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[var(--border)]">
+            {/* Fechar button (mantendo como solicitação) */}
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] border border-[var(--border)] rounded-xl transition-colors cursor-pointer"
+            >
+              Fechar
+            </button>
+
+            {/* Cancelar button */}
+            <button
+              type="button"
+              onClick={() => setShowCancelReason(true)}
+              className="px-4 py-2 text-xs font-semibold text-red-700 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 rounded-xl transition-colors cursor-pointer"
+            >
+              Cancelar
+            </button>
+
+            {/* Confirmar button */}
+            <button
+              type="button"
+              disabled={updating}
+              onClick={handleConfirm}
+              className="flex items-center gap-1.5 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-md transition-all cursor-pointer disabled:opacity-50"
+            >
+              {updating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+              <span>Confirmar</span>
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -205,7 +440,10 @@ export default function SessoesPage() {
   const [activeKanbanTab, setActiveKanbanTab] = useState<SessionStatus | 'TODAS'>('TODAS');
   const [showFilters, setShowFilters] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const { mutate } = useMutation<{ status: SessionStatus; reason?: string }, void>();
+
+  const [selectedRequestedSession, setSelectedRequestedSession] = useState<SessionItem | null>(null);
+
+  const { mutate } = useMutation<Record<string, unknown>, void>();
 
   const url = buildUrl(filters);
   const { data: sessions, loading, error, refetch } = useFetch<SessionItem[]>(url);
@@ -218,6 +456,36 @@ export default function SessoesPage() {
     setUpdatingId(null);
     refetch();
   }, [mutate, refetch]);
+
+  const handleConfirmRequested = useCallback(
+    async (session: SessionItem, scheduledStartAt: string | null, scheduledEndAt: string | null) => {
+      setUpdatingId(session.id);
+      // TODO: Notificar o solicitante/paciente sobre a confirmação do pedido
+      await mutate(`/api/admin/sessoes/${session.id}`, 'PATCH', {
+        status: 'CONFIRMED',
+        scheduledStartAt,
+        scheduledEndAt,
+      });
+      setUpdatingId(null);
+      setSelectedRequestedSession(null);
+      refetch();
+    },
+    [mutate, refetch]
+  );
+
+  const handleCancelRequested = useCallback(
+    async (session: SessionItem, reason?: string) => {
+      setUpdatingId(session.id);
+      await mutate(`/api/admin/sessoes/${session.id}`, 'PATCH', {
+        status: 'CANCELLED',
+        reason,
+      });
+      setUpdatingId(null);
+      setSelectedRequestedSession(null);
+      refetch();
+    },
+    [mutate, refetch]
+  );
 
   const updateFilter = <K extends keyof Filters>(key: K, value: Filters[K]) => {
     setFilters((prev) => ({ ...prev, [key]: value }));
@@ -232,7 +500,6 @@ export default function SessoesPage() {
     }));
   };
 
-  // Columns to show (filtered by activeKanbanTab in mobile)
   const visibleColumns = activeKanbanTab === 'TODAS'
     ? COLUMNS
     : COLUMNS.filter((c) => c.key === activeKanbanTab);
@@ -461,6 +728,7 @@ export default function SessoesPage() {
                         key={session.id}
                         session={session}
                         onStatusChange={handleStatusChange}
+                        onOpenRequestedModal={setSelectedRequestedSession}
                         updating={updatingId === session.id}
                       />
                     ))
@@ -470,6 +738,17 @@ export default function SessoesPage() {
             );
           })}
         </div>
+      )}
+
+      {/* Modal de Detalhes da Sessão Solicitada */}
+      {selectedRequestedSession && (
+        <RequestedSessionModal
+          session={selectedRequestedSession}
+          onClose={() => setSelectedRequestedSession(null)}
+          onConfirm={handleConfirmRequested}
+          onCancel={handleCancelRequested}
+          updating={updatingId === selectedRequestedSession.id}
+        />
       )}
 
     </div>

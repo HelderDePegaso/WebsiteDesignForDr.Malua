@@ -23,7 +23,7 @@ export interface CreateSessionInput {
 
 export interface PublicBookingInput {
   fullName: string;
-  email: string;
+  email?: string | null;
   phone?: string;
   serviceAreaId?: string;
   serviceAreaName?: string;
@@ -207,7 +207,9 @@ export async function updateSessionStatus(
   sessionId: string,
   toStatus: SessionStatus,
   changedByUserId: string,
-  reason?: string
+  reason?: string,
+  scheduledStartAt?: Date | string | null,
+  scheduledEndAt?: Date | string | null
 ) {
   const currentSession = await prisma.session.findUnique({
     where: { id: sessionId },
@@ -226,7 +228,19 @@ export async function updateSessionStatus(
     status: toStatus,
   };
 
+  if (scheduledStartAt !== undefined) {
+    const sStart = scheduledStartAt ? new Date(scheduledStartAt) : null;
+    updateData.scheduledStartAt = sStart;
+
+    if (scheduledEndAt !== undefined) {
+      updateData.scheduledEndAt = scheduledEndAt ? new Date(scheduledEndAt) : null;
+    } else if (sStart) {
+      updateData.scheduledEndAt = new Date(sStart.getTime() + 50 * 60 * 1000);
+    }
+  }
+
   if (toStatus === SessionStatus.CONFIRMED) {
+    // TODO: Notificar o solicitante/paciente sobre a confirmação do pedido
     updateData.confirmedAt = now;
   } else if (toStatus === SessionStatus.IN_PROGRESS) {
     updateData.startedAt = now;
@@ -248,7 +262,7 @@ export async function updateSessionStatus(
         fromStatus,
         toStatus,
         changedByUserId,
-        reason: reason || null,
+        reason: reason || (toStatus === SessionStatus.CONFIRMED ? 'Consulta confirmada pelo clínico.' : null),
       },
     }),
   ]);
@@ -289,7 +303,7 @@ export async function createSessionNote(
  * If date/time is NOT provided by frontend, scheduledStartAt and scheduledEndAt remain null.
  */
 export async function createPublicBookingRequest(input: PublicBookingInput) {
-  const email = input.email.trim().toLowerCase();
+  const email = input.email?.trim() ? input.email.trim().toLowerCase() : null;
   const fullName = input.fullName.trim();
   const phone = input.phone?.trim() || null;
 
@@ -297,7 +311,7 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
   let patientUser = await prisma.user.findFirst({
     where: {
       OR: [
-        { email },
+        ...(email ? [{ email }] : []),
         ...(phone ? [{ phone }] : []),
       ],
       role: UserRole.PATIENT,

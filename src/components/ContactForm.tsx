@@ -10,12 +10,6 @@ interface ServiceAreaOption {
   duration: string | null;
 }
 
-function getTomorrowDateString(): string {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  return tomorrow.toISOString().split("T")[0];
-}
-
 export default function ContactForm() {
   const [data, setData] = useState({
     nome: "",
@@ -24,8 +18,8 @@ export default function ContactForm() {
     servicoId: "",
     servicoNome: "",
     modalidade: "ONLINE",
-    dataConsulta: getTomorrowDateString(),
-    horaConsulta: "10:00",
+    dataConsulta: "",
+    horaConsulta: "",
     mensagem: "",
   });
 
@@ -58,6 +52,20 @@ export default function ContactForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+
+    if (!data.nome.trim()) {
+      setErrorMsg("O nome completo é obrigatório.");
+      return;
+    }
+    if (!data.telefone.trim()) {
+      setErrorMsg("O número de telefone é obrigatório.");
+      return;
+    }
+    if (!data.mensagem.trim()) {
+      setErrorMsg("A mensagem / motivo da consulta é obrigatória.");
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -67,15 +75,15 @@ export default function ContactForm() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          nome: data.nome,
-          email: data.email,
-          telefone: data.telefone,
+          nome: data.nome.trim(),
+          email: data.email.trim() || undefined,
+          telefone: data.telefone.trim(),
           serviceAreaId: data.servicoId || undefined,
-          servico: selectedArea ? selectedArea.name : data.servicoNome || "Psicoterapia Individual",
+          servico: selectedArea ? selectedArea.name : data.servicoNome || undefined,
           modalidade: data.modalidade,
-          dataConsulta: data.dataConsulta,
-          horaConsulta: data.horaConsulta,
-          mensagem: data.mensagem,
+          dataConsulta: data.dataConsulta || undefined,
+          horaConsulta: data.horaConsulta || undefined,
+          mensagem: data.mensagem.trim(),
         }),
       });
 
@@ -107,12 +115,14 @@ export default function ContactForm() {
         </p>
         <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 text-xs text-[var(--muted-foreground)] space-y-1.5 w-full max-w-xs text-left">
           <p>👤 <b>Nome:</b> {data.nome}</p>
-          <p>📧 <b>Email:</b> {data.email}</p>
-          <p>📅 <b>Data:</b> {data.dataConsulta} às {data.horaConsulta}</p>
+          <p>📱 <b>Telefone:</b> {data.telefone}</p>
+          {data.email && <p>📧 <b>Email:</b> {data.email}</p>}
+          <p>📅 <b>Data:</b> {data.dataConsulta ? data.dataConsulta : "A definir pelo psicólogo"}</p>
+          {data.dataConsulta && data.horaConsulta && <p>⏰ <b>Horário:</b> {data.horaConsulta}</p>}
           <p>🌐 <b>Modalidade:</b> {data.modalidade === "ONLINE" ? "Online" : "Presencial"}</p>
         </div>
         <p className="text-xs text-[var(--muted-foreground)] max-w-xs pt-2">
-          O Dr. José Malua analisará o seu pedido em breve e receberá a confirmação por e-mail. Obrigado pela confiança!
+          O Dr. José Malua analisará o seu pedido em breve e entrará em contacto para confirmação. Obrigado pela confiança!
         </p>
         <button
           onClick={() => {
@@ -124,8 +134,8 @@ export default function ContactForm() {
               servicoId: "",
               servicoNome: "",
               modalidade: "ONLINE",
-              dataConsulta: getTomorrowDateString(),
-              horaConsulta: "10:00",
+              dataConsulta: "",
+              horaConsulta: "",
               mensagem: "",
             });
           }}
@@ -175,10 +185,11 @@ export default function ContactForm() {
         </div>
         <div>
           <label className="text-xs tracking-wider uppercase text-[var(--muted-foreground)] block mb-1.5 font-medium">
-            Telefone / WhatsApp
+            Telefone / WhatsApp <span className="text-red-500">*</span>
           </label>
           <input
             type="tel"
+            required
             value={data.telefone}
             onChange={(e) => setData({ ...data, telefone: e.target.value })}
             className={field}
@@ -187,14 +198,13 @@ export default function ContactForm() {
         </div>
       </div>
 
-      {/* Email */}
+      {/* Email (Optional) */}
       <div>
         <label className="text-xs tracking-wider uppercase text-[var(--muted-foreground)] block mb-1.5 font-medium">
-          Email de contacto <span className="text-red-500">*</span>
+          Email de contacto <span className="text-gray-400 font-normal">(Opcional)</span>
         </label>
         <input
           type="email"
-          required
           value={data.email}
           onChange={(e) => setData({ ...data, email: e.target.value })}
           className={field}
@@ -268,12 +278,12 @@ export default function ContactForm() {
         </div>
       </div>
 
-      {/* Date & Time selection */}
+      {/* Date & Time selection (Defaults to NULL / empty) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
         <div>
           <label className="text-xs tracking-wider uppercase text-[var(--muted-foreground)] block mb-1.5 font-medium">
             <Calendar size={12} className="inline mr-1 text-[var(--primary)]" />
-            Data Preferencial (Opcional)
+            Data Preferencial <span className="text-gray-400 font-normal">(Opcional)</span>
           </label>
           <input
             type="date"
@@ -286,7 +296,7 @@ export default function ContactForm() {
         <div>
           <label className="text-xs tracking-wider uppercase text-[var(--muted-foreground)] block mb-1.5 font-medium">
             <Clock size={12} className="inline mr-1 text-[var(--primary)]" />
-            Horário Preferencial (Opcional)
+            Horário Preferencial <span className="text-gray-400 font-normal">(Opcional)</span>
           </label>
           <select
             value={data.horaConsulta}
@@ -303,17 +313,18 @@ export default function ContactForm() {
         </div>
       </div>
 
-      {/* Message */}
+      {/* Message (Mandatory) */}
       <div>
         <label className="text-xs tracking-wider uppercase text-[var(--muted-foreground)] block mb-1.5 font-medium">
-          Mensagem / Motivo da Consulta (Opcional)
+          Mensagem / Motivo da Consulta <span className="text-red-500">*</span>
         </label>
         <textarea
           rows={3}
+          required
           value={data.mensagem}
           onChange={(e) => setData({ ...data, mensagem: e.target.value })}
           className={`${field} resize-none`}
-          placeholder="Descreva brevemente a sua situação ou o que o leva a procurar apoio psicológico..."
+          placeholder="Descreva a sua situação ou o motivo da consulta..."
         />
       </div>
 

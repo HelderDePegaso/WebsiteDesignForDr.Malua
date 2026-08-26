@@ -35,13 +35,26 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
     const { id } = await params;
     const body = await req.json();
-    const { status, reason } = body as { status: SessionStatus; reason?: string };
+    const { status, reason, scheduledStartAt, scheduledEndAt } = body as {
+      status: SessionStatus;
+      reason?: string;
+      scheduledStartAt?: string | null;
+      scheduledEndAt?: string | null;
+    };
 
     if (!status || !Object.values(SessionStatus).includes(status)) {
       return NextResponse.json({ message: 'Estado de sessão inválido.' }, { status: 400 });
     }
 
-    const updated = await updateSessionStatus(id, status, payload.sub, reason);
+    // TODO: Notificar o solicitante/paciente sobre a confirmação do pedido
+    const updated = await updateSessionStatus(
+      id,
+      status,
+      payload.sub,
+      reason,
+      scheduledStartAt,
+      scheduledEndAt
+    );
     return NextResponse.json({ success: true, data: { id: updated.id, status: updated.status } });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Erro interno';
