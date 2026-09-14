@@ -24,3 +24,5 @@ prisma/Seed.ts
 deploy-neon.ps1
 
 scratch
+
+.todo

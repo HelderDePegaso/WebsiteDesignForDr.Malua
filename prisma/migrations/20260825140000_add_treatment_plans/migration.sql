@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS "treatment_plans" (
     "goals" TEXT,
     "procedures" TEXT,
     "frequency" TEXT,
-    "estimatedDuration" TEXT,
+    "estimatedDuration" TEXT, 
     "medications" TEXT,
     "contraindications" TEXT,
     "notes" TEXT,
