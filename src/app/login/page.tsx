@@ -30,7 +30,10 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const res = await login(identifier.trim(), password);
+      const redirectTo = typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('redirect')
+        : null;
+      const res = await login(identifier.trim(), password, redirectTo);
       if (!res.success) {
         setError(res.message || 'Credenciais inválidas. Verifique os dados e tente novamente.');
       }

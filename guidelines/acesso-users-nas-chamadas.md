@@ -244,3 +244,20 @@ src/app/admin/atendimento-online/page.tsx
 | REQ-008 | Criar/associar Encounter durante ou depois da chamada | 4.1, 4.2 | Serviço de associação e ações no painel online |
 | REQ-009 | Autorização, auditoria, rate limit e proteção contra enumeração | 2.1, 2.2, 5.1 | Convites, middleware/APIs e registos de auditoria |
 | REQ-010 | Preservar login, sessões e provedores existentes | 1.2, 1.3, 3.2, 5.2 | Migração compatível, serviços e testes de regressão |
+
+## Extensão: área do paciente
+
+- `/patient` apresenta o resumo e histórico da conta autenticada, incluindo planos de tratamento e avaliações/diagnósticos registados.
+- `/patient/sessoes` lista consultas presenciais e online e destaca sessões com tarefas pendentes.
+- `/patient/sessoes/{id}` apresenta apenas a sessão autorizada, as tarefas atribuídas e os documentos associados. Notas clínicas internas não são expostas.
+- Uma conta de paciente pode consultar o seu histórico; um convidado anónimo vê apenas a sessão abrangida pelo convite, incluindo tarefas e documentos dessa sessão, sem acesso ao histórico, diagnósticos ou tratamentos da ficha.
+- A sala online só é apresentada quando a sessão estiver em curso ou começar dentro dos próximos cinco minutos. O endpoint de emissão de credenciais aplica a mesma regra para impedir acesso direto fora da janela.
+- Tarefas da sessão têm estado pendente/concluída e podem ser atribuídas pelo profissional e marcadas pelo paciente como concluídas.
+- A implementação desta extensão acrescenta `PatientTask` através da migração manual `001_patient_session_tasks.sql`, a aplicar depois da migração `000_patient_identity_invites_quick_calls.sql`.
+
+| REQ ID | Descrição | Evidência de implementação |
+|---|---|---|
+| REQ-011 | Área autenticada com histórico de sessões, tratamentos e avaliações/diagnósticos | Páginas `/patient` e `/patient/sessoes`, API de resumo |
+| REQ-012 | Detalhe de sessão com tarefas e documentos, escopado ao paciente ou convite | Página `/patient/sessoes/{id}` e APIs de sessão/tarefa/documento |
+| REQ-013 | Convidado anónimo limitado à sessão do convite | Grant de chamada validado por sessão, sem histórico clínico |
+| REQ-014 | Entrada online restrita à sessão em curso ou com início até cinco minutos | Política de entrada partilhada pelo portal e API de tokens |

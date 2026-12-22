@@ -54,6 +54,20 @@ export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   const session = await getSessionFromReq(req);
 
+  if (pathname.startsWith('/patient')) {
+    const isInvitedSessionPage = /^\/patient\/sessoes\/[^/]+$/.test(pathname)
+      && Boolean(req.cookies.get('call_access')?.value);
+    if (!session && !isInvitedSessionPage) {
+      const loginUrl = new URL('/login', req.url);
+      loginUrl.searchParams.set('redirect', pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+    if (session && session.role !== 'PATIENT') {
+      return NextResponse.redirect(new URL('/admin/atendimento-online', req.url));
+    }
+    return NextResponse.next();
+  }
+
   // ─── 1. Admin Dashboard Pages (/admin, /admin/*) ─────────────────────────
   if (pathname.startsWith('/admin')) {
     // Not authenticated at all → redirect to login with return URL

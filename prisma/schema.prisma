@@ -72,6 +72,11 @@ enum QuickCallStatus {
   CANCELLED
 }
 
+enum PatientTaskStatus {
+  PENDING
+  COMPLETED
+}
+
 /// Provedor de vídeo escolhido no momento da criação da consulta.
 enum VideoProvider {
   DAILY
@@ -155,6 +160,7 @@ model User {
   psychologistEvolutions     ClinicalEvolution[]    @relation("PsychologistEvolutions")
   patientTreatmentPlans      TreatmentPlan[]        @relation("PatientTreatmentPlans")
   psychologistTreatmentPlans TreatmentPlan[]        @relation("PsychologistTreatmentPlans")
+  patientTasksCreated        PatientTask[]          @relation("PatientTaskCreator")
   quickCallsCreated          QuickCall[]            @relation("QuickCallCreator")
   callInvitesCreated         CallInvite[]           @relation("CallInviteCreator")
 
@@ -335,6 +341,7 @@ model Session {
   statusHistory SessionStatusHistory[]
   notes         SessionNote[]
   documents     PatientDocument[]
+  patientTasks  PatientTask[]
   evolutions    ClinicalEvolution[]
   videoSession  VideoSession?
   callInvites   CallInvite[]
@@ -346,6 +353,25 @@ model Session {
   @@index([psychologistUserId, scheduledStartAt])
   @@index([status])
   @@map("sessions")
+}
+
+model PatientTask {
+  id              String            @id @default(uuid()) @db.Uuid
+  sessionId       String            @db.Uuid
+  createdByUserId String            @db.Uuid
+  title           String
+  description     String?           @db.Text
+  status          PatientTaskStatus @default(PENDING)
+  dueAt           DateTime?         @db.Timestamptz
+  completedAt     DateTime?         @db.Timestamptz
+  createdAt       DateTime          @default(now()) @db.Timestamptz
+  updatedAt       DateTime          @updatedAt @db.Timestamptz
+
+  session   Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  createdBy User    @relation("PatientTaskCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@index([sessionId, status])
+  @@map("patient_tasks")
 }
 
 /// Live video call session associated with a clinical Session

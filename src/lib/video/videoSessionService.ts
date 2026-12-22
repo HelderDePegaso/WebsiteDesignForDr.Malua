@@ -12,6 +12,7 @@ import { generateAgoraTokens } from './agoraTokenService';
 import { dailyVideoProvider } from './dailyProvider';
 import { createVideoRoomProvider } from './videoRoomProvider';
 import { getCallGrant } from './callAccessService';
+import { canJoinScheduledVideoSession } from './sessionJoinPolicy';
 import type { AgoraConnection, DailyConnection, VideoCallMetadata } from './videoTypes';
 
 export interface RequestingUser {
@@ -143,6 +144,14 @@ function participantIdentity(user: RequestingUser, grant: { id: string; patientN
   return { id, name: user.id ? user.fullName : grant?.patientName || 'Paciente' };
 }
 
+async function ensureActivePatient(userId: string): Promise<void> {
+  const patient = await prisma.user.findFirst({
+    where: { id: userId, role: UserRole.PATIENT, status: 'ACTIVE' },
+    select: { id: true },
+  });
+  if (!patient) throw new VideoSessionError('A conta de paciente está inativa ou já não existe.', 403);
+}
+
 export async function getOrCreateVideoSession(
   sessionId: string,
   user: RequestingUser,
@@ -160,9 +169,16 @@ export async function getOrCreateVideoSession(
 
   const isPatient = session.patientUserId === user.id;
   const isOwner = session.psychologistUserId === user.id || user.role === UserRole.ADMIN;
+  if (isPatient) await ensureActivePatient(user.id);
   const grant = await getCallGrant(user.callAccessToken, { sessionId: session.id });
   if (!isPatient && !isOwner && !grant) {
     throw new VideoSessionError('Acesso negado. Não tem autorização para participar nesta videochamada.', 403);
+  }
+  if (!isOwner && !canJoinScheduledVideoSession(session)) {
+    throw new VideoSessionError('A videochamada só pode ser aberta quando estiver em curso ou até cinco minutos antes do início.', 403);
+  }
+  if (session.videoSession?.status === VideoSessionStatus.ENDED && !isOwner) {
+    throw new VideoSessionError('Esta videochamada já foi encerrada.', 409);
   }
   if (session.status === SessionStatus.CANCELLED) {
     throw new VideoSessionError('Esta consulta foi cancelada.', 400);
@@ -268,9 +284,13 @@ export async function markVideoSessionStarted(sessionId: string, user: Requestin
 
   const isPatient = session.patientUserId === user.id;
   const isOwner = session.psychologistUserId === user.id || user.role === UserRole.ADMIN;
+  if (isPatient) await ensureActivePatient(user.id);
   const grant = await getCallGrant(user.callAccessToken, { sessionId });
   if (!isPatient && !isOwner && !grant) {
     throw new VideoSessionError('Acesso negado. Não tem autorização para iniciar esta videochamada.', 403);
+  }
+  if (!isOwner && !canJoinScheduledVideoSession(session)) {
+    throw new VideoSessionError('A videochamada só pode ser iniciada quando estiver em curso ou até cinco minutos antes do início.', 403);
   }
   if (!session.videoSession) throw new VideoSessionError('A sessão de vídeo ainda não foi preparada.', 400);
   if (session.status === SessionStatus.CANCELLED || session.status === SessionStatus.COMPLETED) {

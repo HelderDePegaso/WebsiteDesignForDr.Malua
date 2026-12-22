@@ -221,7 +221,7 @@ export async function redeemCallInvite(input: {
 export async function getCallGrant(rawToken: string | undefined, target: {
   sessionId?: string;
   quickCallId?: string;
-}) {
+}, options: { allowEndedSessionView?: boolean } = {}) {
   if (!rawToken) return null;
   const grant = await prisma.callAccessGrant.findUnique({
     where: { tokenHash: hash(rawToken) },
@@ -257,14 +257,10 @@ export async function getCallGrant(rawToken: string | undefined, target: {
       ? invite.quickCallId === target.quickCallId
       : false;
   if (!targetMatches || invite.revokedAt || !invite.consumedAt) return null;
-  if (invite.session && (
-    invite.session.status === SessionStatus.CANCELLED
-    || invite.session.status === SessionStatus.COMPLETED
-  )) return null;
-  if (invite.quickCall && (
-    invite.quickCall.status === QuickCallStatus.CANCELLED
-    || invite.quickCall.status === QuickCallStatus.ENDED
-  )) return null;
+  if (invite.session?.status === SessionStatus.CANCELLED) return null;
+  if (invite.session?.status === SessionStatus.COMPLETED && !options.allowEndedSessionView) return null;
+  if (invite.quickCall?.status === QuickCallStatus.CANCELLED) return null;
+  if (invite.quickCall?.status === QuickCallStatus.ENDED && !options.allowEndedSessionView) return null;
 
   return {
     id: grant.id,

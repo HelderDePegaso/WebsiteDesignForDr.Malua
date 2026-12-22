@@ -74,9 +74,23 @@ export async function getDocumentForDownload(documentId: string) {
   const fileBuffer = await fs.promises.readFile(filePath);
 
   return {
+    patientUserId: doc.patientUserId,
+    sessionId: doc.sessionId,
+    uploadedByUserId: doc.uploadedByUserId,
     fileName: doc.fileName,
     mimeType: doc.mimeType,
     sizeBytes: Number(doc.sizeBytes),
     buffer: fileBuffer,
   };
+}
+
+export async function getDocumentAccessInfo(documentId: string) {
+  return prisma.patientDocument.findUnique({
+    where: { id: documentId },
+    select: {
+      patientUserId: true,
+      sessionId: true,
+      uploadedByUserId: true,
+    },
+  });
 }

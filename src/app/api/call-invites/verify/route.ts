@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
     const response = NextResponse.json({
       success: true,
       destination: result.sessionId
-        ? `/atendimento-online/${result.sessionId}`
+        ? `/patient/sessoes/${result.sessionId}`
         : `/atendimento-online/${result.quickCallId}?kind=quick`,
     }, { headers: privateHeaders });
     response.cookies.set({

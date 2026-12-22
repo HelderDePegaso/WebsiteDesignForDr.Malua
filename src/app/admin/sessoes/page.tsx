@@ -6,7 +6,7 @@ import {
   Calendar, Video, MapPin, Search, Filter, ToggleLeft, ToggleRight,
   ChevronDown, Loader2, RefreshCw, WifiOff, SlidersHorizontal, Eye,
   Phone, Mail, MessageSquare, X,
-  Copy, Link2,
+  Copy, Link2, CheckSquare,
 } from 'lucide-react';
 import { useFetch, useMutation } from '@/hooks/useFetch';
 import { SessionStatus, SessionModality } from '@prisma/client';
@@ -126,6 +126,13 @@ function SessionCard({ session, onStatusChange, onOpenRequestedModal, updating }
   const [encounterMessage, setEncounterMessage] = useState<string | null>(null);
   const [encounterError, setEncounterError] = useState<string | null>(null);
   const [encounterLoading, setEncounterLoading] = useState(false);
+  const [showTaskForm, setShowTaskForm] = useState(false);
+  const [taskTitle, setTaskTitle] = useState('');
+  const [taskDescription, setTaskDescription] = useState('');
+  const [taskDueAt, setTaskDueAt] = useState('');
+  const [taskMessage, setTaskMessage] = useState<string | null>(null);
+  const [taskError, setTaskError] = useState<string | null>(null);
+  const [taskLoading, setTaskLoading] = useState(false);
   const transitions = STATUS_TRANSITIONS[session.status] || [];
 
   const createInvite = async () => {
@@ -156,6 +163,35 @@ function SessionCard({ session, onStatusChange, onOpenRequestedModal, updating }
       setEncounterError(error instanceof Error ? error.message : 'Erro ao criar processo clínico.');
     } finally {
       setEncounterLoading(false);
+    }
+  };
+
+  const assignTask = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setTaskLoading(true);
+    setTaskMessage(null);
+    setTaskError(null);
+    try {
+      const response = await fetch(`/api/admin/sessoes/${session.id}/tarefas`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: taskTitle,
+          description: taskDescription || undefined,
+          dueAt: taskDueAt ? new Date(taskDueAt).toISOString() : undefined,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Não foi possível atribuir a tarefa.');
+      setTaskMessage('Tarefa atribuída ao paciente.');
+      setTaskTitle('');
+      setTaskDescription('');
+      setTaskDueAt('');
+      setShowTaskForm(false);
+    } catch (error) {
+      setTaskError(error instanceof Error ? error.message : 'Erro ao atribuir a tarefa.');
+    } finally {
+      setTaskLoading(false);
     }
   };
 
@@ -285,6 +321,48 @@ function SessionCard({ session, onStatusChange, onOpenRequestedModal, updating }
           {encounterError && <p role="alert" className="text-[10px] text-red-600">{encounterError}</p>}
         </div>
       )}
+      <div className="space-y-2 border-t border-[var(--border)] pt-2">
+        <button
+          type="button"
+          onClick={() => { setShowTaskForm((visible) => !visible); setTaskError(null); }}
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[10px] font-semibold text-amber-900"
+        >
+          <CheckSquare className="h-3.5 w-3.5" />
+          {showTaskForm ? 'Fechar tarefas' : 'Atribuir tarefa ao paciente'}
+        </button>
+        {showTaskForm && (
+          <form onSubmit={assignTask} className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5">
+            <input
+              required
+              maxLength={160}
+              value={taskTitle}
+              onChange={(event) => setTaskTitle(event.target.value)}
+              placeholder="Título da tarefa"
+              className="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-xs"
+            />
+            <textarea
+              maxLength={4000}
+              value={taskDescription}
+              onChange={(event) => setTaskDescription(event.target.value)}
+              placeholder="Instruções (opcional)"
+              rows={2}
+              className="w-full resize-y rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-xs"
+            />
+            <input
+              type="datetime-local"
+              value={taskDueAt}
+              onChange={(event) => setTaskDueAt(event.target.value)}
+              className="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-xs"
+              aria-label="Prazo da tarefa"
+            />
+            <button type="submit" disabled={taskLoading} className="w-full rounded-md bg-amber-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+              {taskLoading ? 'A guardar...' : 'Atribuir tarefa'}
+            </button>
+          </form>
+        )}
+        {taskMessage && <p role="status" className="text-[10px] text-emerald-700">{taskMessage}</p>}
+        {taskError && <p role="alert" className="text-[10px] text-red-600">{taskError}</p>}
+      </div>
     </div>
   );
 }

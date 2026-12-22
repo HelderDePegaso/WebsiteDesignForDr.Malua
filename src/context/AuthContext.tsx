@@ -9,7 +9,7 @@ interface AuthContextType {
   loading: boolean;
   isAuthenticated: boolean;
   isAdmin: boolean;
-  login: (identifier: string, password: string) => Promise<{ success: boolean; message?: string }>;
+  login: (identifier: string, password: string, redirectTo?: string | null) => Promise<{ success: boolean; message?: string }>;
   register: (data: RegisterInput) => Promise<{ success: boolean; message?: string }>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -47,7 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refreshUser();
   }, [refreshUser]);
 
-  const login = async (identifier: string, password: string) => {
+  const login = async (identifier: string, password: string, redirectTo?: string | null) => {
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
@@ -63,12 +63,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       setUser(data.user);
 
-      // Redirect according to user role
-      if (data.user.role === 'ADMIN') {
-        router.push('/admin');
-      } else {
-        router.push('/');
-      }
+      const allowedRedirect = redirectTo?.startsWith('/')
+        && !redirectTo.startsWith('//')
+        && (data.user.role === 'PATIENT'
+          ? redirectTo.startsWith('/patient/') || redirectTo.startsWith('/convite/')
+          : redirectTo.startsWith('/admin/'));
+      const destination = redirectTo && allowedRedirect
+        ? redirectTo
+        : data.user.role === 'PATIENT'
+          ? '/patient'
+          : data.user.role === 'PSYCHOLOGIST'
+            ? '/admin/atendimento-online'
+            : '/admin';
+      router.push(destination);
 
       router.refresh();
       return { success: true };
@@ -93,8 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       setUser(data.user);
 
-      // Redirect newly registered patient to homepage
-      router.push('/');
+      router.push('/patient');
       router.refresh();
 
       return { success: true };
