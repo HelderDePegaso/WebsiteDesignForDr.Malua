@@ -1,18 +1,37 @@
+import type { SessionStatus } from '@prisma/client';
+
 export type VideoProviderType = 'daily' | 'agora';
 
-export interface VideoCallData {
-  provider: VideoProviderType;
+export interface VideoCallMetadata {
   sessionId: string;
   sessionNumber: number;
+  videoSessionId: string;
+  roomName: string;
   roomIdentifier: string;
-  roomUrl?: string;
-  token: string;
   isOwner: boolean;
   patientName: string;
   psychologistName: string;
+  sessionStatus: SessionStatus;
   scheduledStartAt: string | null;
-  appId?: string;
-  uid?: string | number;
-  rtmToken?: string;
-  rtmUserId?: string;
 }
+
+export interface DailyConnection {
+  provider: 'daily';
+  roomUrl: string;
+  token: string;
+}
+
+export interface AgoraConnection {
+  provider: 'agora';
+  appId: string;
+  channel: string;
+  uid: number;
+  rtcToken: string;
+  rtmUserId: string;
+  rtmToken: string;
+  rtcExpiresAt: number;
+  rtmExpiresAt: number;
+}
+
+export type VideoConnection = DailyConnection | AgoraConnection;
+export type VideoCallData = VideoCallMetadata & VideoConnection;

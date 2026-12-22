@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Camera, CameraOff, Mic, MicOff, PhoneOff, Video } from 'lucide-react';
-import type { VideoCallData } from '@/lib/video/videoTypes';
+import type { AgoraConnection, VideoCallMetadata } from '@/lib/video/videoTypes';
 import { DevicePermissionError } from '../DevicePermissionError';
 import { AgoraChat } from './AgoraChat';
 import { loadAgoraRtc, type AgoraLocalTracks, type AgoraRemoteUser, type AgoraRtcClient, type AgoraTrack } from './agoraSdk';
@@ -18,7 +18,7 @@ function RemoteVideo({ track }: { track: AgoraTrack }) {
 }
 
 export function AgoraVideoCallContainer({ data, onCallEnded }: {
-  data: VideoCallData;
+  data: VideoCallMetadata & AgoraConnection;
   onCallEnded: () => void;
 }) {
   const localHost = useRef<HTMLDivElement>(null);
@@ -36,7 +36,7 @@ export function AgoraVideoCallContainer({ data, onCallEnded }: {
   const [participantNotice, setParticipantNotice] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const { appId, uid, token, roomIdentifier } = data;
+  const { appId, uid, rtcToken, channel } = data;
 
   useEffect(() => {
     let disposed = false;
@@ -61,7 +61,7 @@ export function AgoraVideoCallContainer({ data, onCallEnded }: {
       setRemote([]);
       setMic(true);
       setCamera(true);
-      if (!appId || uid === undefined || !token || !roomIdentifier) {
+      if (!appId || !rtcToken || !channel) {
         setState('error');
         return;
       }
@@ -106,7 +106,7 @@ export function AgoraVideoCallContainer({ data, onCallEnded }: {
           if (!disposed && !leavingRef.current) setParticipantNotice('O outro participante saiu da chamada.');
           refresh();
         });
-        await current.join(appId, roomIdentifier, token, uid);
+        await current.join(appId, channel, rtcToken, uid);
         if (disposed || leavingRef.current) {
           await current.leave().catch(() => {});
           return;
@@ -122,6 +122,14 @@ export function AgoraVideoCallContainer({ data, onCallEnded }: {
         if (localHost.current) tracks[1].play(localHost.current);
         await current.publish(tracks);
         published = true;
+        const startResponse = await fetch('/api/video/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId: data.sessionId }),
+        });
+        if (!startResponse.ok) {
+          throw new Error('Não foi possível registar o início da consulta.');
+        }
         if (!disposed && !leavingRef.current) setState(current.connectionState === 'RECONNECTING' ? 'reconnecting' : 'connected');
       } catch (error: unknown) {
         closeTracks();
@@ -143,7 +151,7 @@ export function AgoraVideoCallContainer({ data, onCallEnded }: {
       client?.remoteUsers.forEach((user) => { user.audioTrack?.stop(); user.videoTrack?.stop(); });
       if (client) void client.leave().catch(() => {});
     };
-  }, [appId, uid, token, roomIdentifier, attempt]);
+  }, [appId, uid, rtcToken, channel, attempt]);
 
   async function toggleTrack(index: 0 | 1) {
     const track = tracksRef.current?.[index];
@@ -218,9 +226,9 @@ export function AgoraVideoCallContainer({ data, onCallEnded }: {
             </div>
           )}
         </div>
-        {state !== 'ended' && data.appId && data.rtmToken && data.rtmUserId && (
+        {state !== 'ended' && data.rtmToken && data.rtmUserId && (
           <div className={chatOpen ? 'flex w-full md:w-64' : 'hidden'}>
-            <AgoraChat appId={data.appId} channel={data.roomIdentifier} token={data.rtmToken} userId={data.rtmUserId} />
+            <AgoraChat appId={data.appId} channel={data.channel} token={data.rtmToken} userId={data.rtmUserId} />
           </div>
         )}
       </div>

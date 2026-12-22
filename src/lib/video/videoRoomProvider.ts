@@ -38,8 +38,8 @@ export class AgoraRoomProvider implements VideoRoomProvider {
     return { name: 'telemed_' + options.consultationId, url: null };
   }
 
-  async getRoom(name: string): Promise<VideoRoom> {
-    return { name, url: null };
+  async getRoom(_name: string): Promise<VideoRoom | null> {
+    return null;
   }
 
   async closeRoom(_name: string): Promise<void> {

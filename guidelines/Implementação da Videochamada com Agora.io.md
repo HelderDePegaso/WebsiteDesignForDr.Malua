@@ -21,8 +21,8 @@ A alternância entre os provedores é controlada exclusivamente por uma variáve
 ### Backend (`.env`)
 
 ```env
-# Chave de seleção do provedor ativo ('daily' | 'agora')
-TELEMEDICINE_VIDEO_PROVIDER=agora
+# Chave de seleção do provedor para novas consultas ('daily' | 'agora')
+VIDEO_PROVIDER=agora
 
 # Credenciais Daily (mantidas intactas)
 DAILY_API_KEY=...
@@ -58,14 +58,25 @@ O núcleo da aplicação depende apenas desta abstração:
 ```typescript
 export type VideoProviderType = 'daily' | 'agora';
 
-export interface SessionCredentials {
-  provider: VideoProviderType;
-  roomIdentifier: string; // URL da sala (Daily) ou Channel Name (Agora)
-  token: string;          // Meeting Token (Daily) ou RTC/RTM Token (Agora)
-  uid?: string | number;  // Identificador numérico/string exigido pelo Agora
-  appId?: string;         // Necessário no cliente apenas para o Agora
-  expiresAt: number;
+export interface DailyConnection {
+  provider: 'daily';
+  roomUrl: string;
+  token: string;
 }
+
+export interface AgoraConnection {
+  provider: 'agora';
+  appId: string;
+  channel: string;
+  uid: number;
+  rtcToken: string;
+  rtmUserId: string;
+  rtmToken: string;
+  rtcExpiresAt: number;
+  rtmExpiresAt: number;
+}
+
+export type SessionCredentials = DailyConnection | AgoraConnection;
 
 export interface IVideoProviderService {
   createRoom(consultationId: string): Promise<{ roomIdentifier: string }>;
@@ -85,13 +96,16 @@ Ao contrário do Daily — que cria salas persistentes via API REST e retorna um
 
 * **`createRoom`:** Não exige chamada externa obrigatória à API do Agora. O adaptador gera um identificador único e determinístico para o canal (ex.: `telemed_${consultationId}`) e o persiste no banco de dados da consulta.
 * **`generateParticipantCredentials`:** Utiliza a biblioteca oficial `agora-token` (`RtcTokenBuilder`) no backend para assinar localmente um token criptográfico combinando `AGORA_APP_ID`, `AGORA_APP_CERTIFICATE`, `channelName`, `uid` e o papel (`RtcRole.PUBLISHER`).
-* **Chat em Tempo Real:** Enquanto o Daily embute o chat no mesmo contexto da sala, no Agora o módulo de chat exige a geração paralela de um token **RTM (Real-Time Messaging)** ou **Signaling** associado ao mesmo `userId`, que deve ser encapsulado dentro do objeto `token` ou retornado como metadado adicional no `SessionCredentials`.
+* **Chat em Tempo Real:** Enquanto o Daily embute o chat no mesmo contexto da sala, no Agora o módulo de chat exige a geração paralela de um token **RTM (Real-Time Messaging)** associado ao `rtmUserId`. O token RTM é devolvido em campo próprio e nunca partilha o campo `rtcToken`.
 
 ### 3.3. Factory / Injeção de Dependência
 
 ```typescript
 export function createVideoProvider(): IVideoProviderService {
-  const provider = process.env.TELEMEDICINE_VIDEO_PROVIDER as VideoProviderType;
+  const provider = process.env.VIDEO_PROVIDER
+    ?? process.env.VIDEO_PROVER
+    ?? process.env.TELEMEDICINE_VIDEO_PROVIDER
+    ?? 'daily';
 
   switch (provider) {
     case 'agora':
@@ -183,7 +197,7 @@ Para garantir que consultas antigas (criadas quando o sistema rodava sob Daily) 
 
 1. **Persistência do Provedor na Entidade `Consultation`:** Adicionar a coluna `video_provider` (`VARCHAR`, default `'daily'`) na tabela de teleconsultas.
 2. **Regra de Resolução:**
-* **Novas consultas** leem a variável `TELEMEDICINE_VIDEO_PROVIDER` do `.env` no momento da criação e gravam esse valor no registro da consulta.
+* **Novas consultas** leem `VIDEO_PROVIDER` (ou os nomes de compatibilidade `VIDEO_PROVER` e `TELEMEDICINE_VIDEO_PROVIDER`) no momento da criação e gravam esse valor no registro da consulta.
 * **Consultas em andamento** sempre respeitam o `video_provider` gravado no banco de dados para aquela sessão, garantindo que médico e paciente entrem exatamente na mesma infraestrutura mesmo se a variável de ambiente for alterada durante o dia.
 
 

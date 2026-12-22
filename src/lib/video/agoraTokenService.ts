@@ -4,7 +4,7 @@ import {
   RtmTokenBuilder,
 } from "agora-token";
 
-const TOKEN_TTL_SECONDS = 60 * 60; // 1 hora
+const TOKEN_TTL_SECONDS = 60 * 60;
 
 function getAgoraCredentials() {
   const appId = process.env.AGORA_APP_ID;
@@ -54,11 +54,11 @@ export function generateAgoraTokens(
   return {
     appId,
     channel,
-    rtcUid,
+    uid: rtcUid,
     rtmUserId,
     rtcToken,
     rtmToken,
-    expiresAt: now + TOKEN_TTL_SECONDS,
-    expiresIn: TOKEN_TTL_SECONDS,
+    rtcExpiresAt: now + TOKEN_TTL_SECONDS,
+    rtmExpiresAt: now + TOKEN_TTL_SECONDS,
   };
 }

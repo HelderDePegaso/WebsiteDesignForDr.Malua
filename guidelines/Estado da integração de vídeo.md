@@ -4,19 +4,21 @@ A estrutura existente em `src/lib/video` e `src/components/video` foi mantida. A
 
 ## Configuração e migração
 
-A variável `VIDEO_PROVER` aceita `daily` ou `agora`. A configuração anterior `TELEMEDICINE_VIDEO_PROVIDER` continua disponível quando `VIDEO_PROVER` não está definida. Na ausência de ambas, é usado Daily. A alteração afeta apenas novas consultas.
+A variável `VIDEO_PROVIDER` aceita `daily` ou `agora`. `VIDEO_PROVER` (erro ortográfico usado anteriormente) e `TELEMEDICINE_VIDEO_PROVIDER` continuam disponíveis como alternativas compatíveis, nesta ordem. Na ausência das três, é usado Daily. A seleção afeta apenas novas consultas.
 
-A migração `20261221220000_add_session_video_provider` adiciona o provedor à sessão e permite que um canal sem URL seja registado. Deve ser aplicada ao banco antes da publicação, seguida da geração do Prisma Client.
+A migração `20261221220000_add_session_video_provider` já adiciona o provedor à sessão e permite que um canal sem URL seja registado. Esta conclusão da integração não altera o schema do banco.
 
 ## Interface
 
-O ecrã de entrada usa um componente comum que carrega a interface Daily ou Agora sob demanda. A interface Agora inclui vídeo local e remoto, controlos de câmara e microfone e mensagens quando os dados de ligação ao serviço de mensagens estão disponíveis.
+O ecrã de entrada usa um componente comum que carrega a interface Daily ou Agora sob demanda. As respostas de ligação são discriminadas por `provider`: Daily recebe `roomUrl` e `token`; Agora recebe `appId`, `channel`, `uid`, `rtcToken`, `rtmUserId`, `rtmToken` e expirações separadas. A interface Agora inclui vídeo local e remoto, controlos de câmara e microfone e mensagens quando os dados de ligação ao serviço de mensagens estão disponíveis.
 
-Os SDKs Agora RTC e Signaling são carregados por imports dinâmicos dos pacotes npm instalados no projeto. A interface deixou de depender dos endereços CDN.
+Os SDKs Agora RTC e Signaling são carregados por imports dinâmicos dos pacotes npm instalados no projeto. A interface deixou de depender dos endereços CDN. Os tokens Agora são emitidos no servidor com `AGORA_APP_ID` e `AGORA_APP_CERTIFICATE`; cada nova emissão reutiliza o canal e a identidade RTC estável do participante.
+
+O estado clínico só passa a `IN_PROGRESS` quando o cliente confirma que entrou no canal Agora e publicou os seus tracks, através de `POST /api/video/start`. O endpoint autentica e autoriza o participante.
 
 ## Limitação
 
-A emissão de credenciais Agora ainda não está integrada no servidor. A seleção Agora permite registar o canal, mas a entrada na chamada devolve uma mensagem de indisponibilidade. A integração Daily permanece como predefinição. Não foi possível validar uma chamada real entre dois participantes.
+A chamada real entre dois participantes ainda depende de credenciais Agora válidas e de validação num ambiente com acesso aos serviços Agora.
 
 ## Verificações locais
 
