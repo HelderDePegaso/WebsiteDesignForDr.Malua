@@ -24,9 +24,9 @@ export interface CreateEvolutionInput {
  */
 export async function getPatientEvolutionRecord(patientUserId: string) {
   // 1. Verify patient exists
-  const patient = await prisma.user.findFirst({
-    where: { id: patientUserId, role: 'PATIENT' },
-    select: { id: true, fullName: true },
+  const patient = await prisma.patientProfile.findUnique({
+    where: { userId: patientUserId },
+    select: { userId: true, fullName: true },
   });
 
   if (!patient) return null;
@@ -70,7 +70,7 @@ export async function getPatientEvolutionRecord(patientUserId: string) {
 
   return {
     patient: {
-      id: patient.id,
+      id: patient.userId,
       fullName: patient.fullName,
     },
     activeEncounter: activeEncounter
@@ -127,8 +127,8 @@ export async function getPatientEvolutionRecord(patientUserId: string) {
  */
 export async function createClinicalEvolution(input: CreateEvolutionInput) {
   // Verify patient exists
-  const patient = await prisma.user.findFirst({
-    where: { id: input.patientUserId, role: 'PATIENT' },
+  const patient = await prisma.patientProfile.findUnique({
+    where: { userId: input.patientUserId },
   });
   if (!patient) throw new Error('Paciente não encontrado.');
 

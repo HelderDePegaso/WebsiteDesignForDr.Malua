@@ -76,7 +76,7 @@ export async function getAgendaByDate(query: AgendaQuery) {
       scheduledStartAt: { gte: startOfDay, lte: endOfDay },
     },
     include: {
-      patient: true,
+      patient: { include: { patientProfile: true } },
       serviceArea: true,
     },
     orderBy: { scheduledStartAt: 'asc' },
@@ -129,8 +129,8 @@ export async function getAgendaByDate(query: AgendaQuery) {
         ? {
             id: session.id,
             sessionNumber: session.sessionNumber,
-            patientName: session.patient.fullName,
-            patientEmail: session.patient.email,
+            patientName: session.patient.patientProfile?.fullName || session.patient.fullName,
+            patientEmail: session.patient.patientProfile?.email || session.patient.email,
             modality: session.modality,
             status: session.status,
             serviceAreaName: session.serviceArea?.name || null,
@@ -176,11 +176,11 @@ export async function createBooking(data: {
   if (!psychologist) {
     throw new Error('Utilizador clínico não encontrado.');
   }
-  const patientRecord = await prisma.patientRecord.findUnique({
-    where: { accountUserId: data.patientUserId },
-    select: { id: true },
+  const patientProfile = await prisma.patientProfile.findUnique({
+    where: { userId: data.patientUserId },
+    select: { userId: true },
   });
-  if (!patientRecord) throw new Error('Ficha clínica do paciente não encontrada.');
+  if (!patientProfile) throw new Error('Ficha clínica do paciente não encontrada.');
 
   const startD = new Date(data.scheduledStartAt);
   const endD = new Date(data.scheduledEndAt);
@@ -211,7 +211,6 @@ export async function createBooking(data: {
     data: {
       videoProvider,
       patientUserId: data.patientUserId,
-      patientRecordId: patientRecord.id,
       psychologistUserId: psychologist.id,
       serviceAreaId: data.serviceAreaId || null,
       modality: data.modality,
@@ -230,7 +229,7 @@ export async function createBooking(data: {
       },
     },
     include: {
-      patient: true,
+      patient: { include: { patientProfile: true } },
       serviceArea: true,
     },
   });
@@ -238,8 +237,8 @@ export async function createBooking(data: {
   return {
     id: session.id,
     sessionNumber: session.sessionNumber,
-    patientName: session.patient.fullName,
-    patientEmail: session.patient.email || null,
+    patientName: session.patient.patientProfile?.fullName || session.patient.fullName,
+    patientEmail: session.patient.patientProfile?.email || session.patient.email || null,
     modality: session.modality,
     status: session.status,
     serviceAreaName: session.serviceArea?.name || null,

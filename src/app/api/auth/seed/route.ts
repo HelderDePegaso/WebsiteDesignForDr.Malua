@@ -50,15 +50,10 @@ export async function POST() {
           patientProfile: {
             create: {
               patientCode: 'PAT-0002',
-              onboardingStatus: 'PENDING',
-            },
-          },
-          patientRecord: {
-            create: {
-              patientCode: 'PAT-0002',
               fullName: 'Paciente Dev',
               email: 'paciente@dev.com',
               phone: '+351987654321',
+              onboardingStatus: 'PENDING',
             },
           },
         },

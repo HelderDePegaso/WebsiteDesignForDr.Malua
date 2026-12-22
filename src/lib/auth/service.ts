@@ -124,25 +124,36 @@ export async function registerUser(
   const phone = normalizePhone(rawPhone);
 
   // ── 2. Uniqueness checks ─────────────────────────────────
+  const matchingProfile = (await prisma.patientProfile.findFirst({ where: { phone }, include: { user: true } }))
+    || (email ? await prisma.patientProfile.findFirst({ where: { email }, include: { user: true } }) : null);
   const [existingEmail, existingPhone] = await Promise.all([
     email ? prisma.user.findUnique({ where: { email } }) : null,
     prisma.user.findFirst({ where: { OR: [{ phone: rawPhone }, { phone }] } }),
   ]);
 
-  if (existingEmail) throw new Error('Este endereço de e-mail já está em uso.');
-  if (existingPhone) throw new Error('Este número de telemóvel já está em uso.');
-  const patientRecords = await prisma.patientRecord.findMany({
-    where: { phone: { not: null } },
-    select: { phone: true, accountUserId: true },
-  });
-  if (patientRecords.some((record) =>
-    record.accountUserId && record.phone && normalizePhone(record.phone) === phone,
-  )) {
-    throw new Error('Este número já está associado a uma conta de paciente.');
-  }
+  if (existingEmail && existingEmail.id !== matchingProfile?.userId) throw new Error('Este endereço de e-mail já está em uso.');
+  if (existingPhone && existingPhone.id !== matchingProfile?.userId) throw new Error('Este número de telemóvel já está em uso.');
 
   // ── 3. Persist ───────────────────────────────────────────
   const passwordHash = await hashPassword(password);
+
+  if (matchingProfile) {
+    if (matchingProfile.user.status === UserStatus.ACTIVE) {
+      throw new Error('Este paciente já tem uma conta ativa. Inicie sessão.');
+    }
+    const user = await prisma.$transaction(async (transaction) => {
+      await transaction.patientProfile.update({
+        where: { userId: matchingProfile.userId },
+        data: { fullName, email, phone },
+      });
+      return transaction.user.update({
+        where: { id: matchingProfile.userId },
+        data: { fullName, email, phone, passwordHash, status: UserStatus.ACTIVE },
+      });
+    });
+    const token = await createAuthToken({ sub: user.id, email: user.email ?? '', role: user.role, fullName: user.fullName });
+    return { user: sanitizeUser(user), token };
+  }
 
   const patientCode = await generatePatientCode();
   const user = await prisma.user.create({
@@ -156,21 +167,12 @@ export async function registerUser(
       patientProfile: {
         create: {
           patientCode,
+          fullName,
+          email,
+          phone,
           onboardingStatus: 'PENDING',
         },
       },
-      ...(!patientRecords.some((record) =>
-        !record.accountUserId && record.phone && normalizePhone(record.phone) === phone,
-      ) ? {
-        patientRecord: {
-          create: {
-            patientCode,
-            fullName,
-            email,
-            phone,
-          },
-        },
-      } : {}),
     },
   });
 
@@ -215,13 +217,13 @@ export async function getUserById(userId: string): Promise<PublicUser | null> {
  * Finds the current highest code and increments by 1.
  */
 async function generatePatientCode(): Promise<string> {
-  const last = await prisma.patientProfile.findFirst({
-    orderBy: { patientCode: 'desc' },
+  const profiles = await prisma.patientProfile.findMany({
+    where: { patientCode: { startsWith: 'PAT-' } },
     select: { patientCode: true },
   });
-
-  if (!last) return 'PAT-0001';
-
-  const num = parseInt(last.patientCode.replace('PAT-', ''), 10) || 0;
-  return `PAT-${String(num + 1).padStart(4, '0')}`;
+  const highest = profiles.reduce((max, profile) => {
+    const match = /^PAT-(\d+)$/.exec(profile.patientCode);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  return `PAT-${String(highest + 1).padStart(4, '0')}`;
 }

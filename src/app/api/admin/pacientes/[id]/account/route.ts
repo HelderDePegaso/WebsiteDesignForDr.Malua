@@ -1,70 +1,47 @@
 import { NextRequest, NextResponse } from 'next/server';
+import bcrypt from 'bcryptjs';
+import prisma from '@/lib/prisma';
 import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
 import { hasClinicalAccess } from '@/lib/auth/permissions';
-import { linkPatientAccount } from '@/lib/services/patientService';
-import prisma from '@/lib/prisma';
-import { normalizePhone } from '@/lib/auth/identifier';
+import { UserRole, UserStatus } from '@prisma/client';
 
-interface RouteParams {
-  params: Promise<{ id: string }>;
-}
-
-export async function GET(_req: NextRequest, { params }: RouteParams) {
-  const token = await getAuthCookie();
-  if (!token) return NextResponse.json({ message: 'Não autorizado' }, { status: 401 });
-
-  const payload = await verifyAuthToken(token);
-  if (!payload || !hasClinicalAccess(payload.role)) {
-    return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
-  }
-
-  const record = await prisma.patientRecord.findUnique({
-    where: { id: (await params).id },
-    select: { phone: true, accountUserId: true },
-  });
-  if (!record) return NextResponse.json({ message: 'Ficha de paciente não encontrada.' }, { status: 404 });
-  if (record.accountUserId || !record.phone) {
-    return NextResponse.json({ success: true, data: null });
-  }
-
-  const accounts = await prisma.user.findMany({
-    where: { role: 'PATIENT', status: 'ACTIVE', phone: { not: null } },
-    select: { id: true, fullName: true, email: true, phone: true, patientRecord: { select: { id: true } } },
-  });
-  const match = accounts.find((account) =>
-    !account.patientRecord && account.phone && normalizePhone(account.phone) === normalizePhone(record.phone!),
-  );
-
-  return NextResponse.json({
-    success: true,
-    data: match ? { id: match.id, fullName: match.fullName, email: match.email } : null,
-  });
-}
-
-export async function POST(req: NextRequest, { params }: RouteParams) {
-  const token = await getAuthCookie();
-  if (!token) return NextResponse.json({ message: 'Não autorizado' }, { status: 401 });
-
-  const payload = await verifyAuthToken(token);
-  if (!payload || !hasClinicalAccess(payload.role)) {
-    return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
-  }
-
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const body = await req.json();
-    if (body?.confirmLink !== true || typeof body?.userId !== 'string' || !body.userId.trim()) {
-      return NextResponse.json(
-        { message: 'Confirme explicitamente a associação e indique a conta do paciente.' },
-        { status: 400 },
-      );
+    const token = await getAuthCookie();
+    const payload = token ? await verifyAuthToken(token) : null;
+    if (!payload || !hasClinicalAccess(payload.role)) {
+      return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
     }
 
-    const account = await linkPatientAccount((await params).id, body.userId);
-    return NextResponse.json({ success: true, data: account });
+    const { id } = await params;
+    const body = await req.json();
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (password.length < 6) {
+      return NextResponse.json({ message: 'A palavra-passe deve conter pelo menos 6 caracteres.' }, { status: 400 });
+    }
+
+    const profile = await prisma.patientProfile.findUnique({ where: { userId: id } });
+    if (!profile) return NextResponse.json({ message: 'Ficha de paciente não encontrada.' }, { status: 404 });
+    const user = await prisma.user.findUnique({ where: { id } });
+    if (!user || user.role !== UserRole.PATIENT) {
+      return NextResponse.json({ message: 'A conta associada não é uma conta de paciente.' }, { status: 409 });
+    }
+
+    const updated = await prisma.user.update({
+      where: { id },
+      data: {
+        fullName: profile.fullName,
+        email: profile.email,
+        phone: profile.phone,
+        passwordHash: await bcrypt.hash(password, 10),
+        status: UserStatus.ACTIVE,
+      },
+      select: { id: true, fullName: true, email: true, status: true },
+    });
+    return NextResponse.json({ success: true, data: updated });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Erro ao associar conta.';
-    const status = message.includes('não encontrada') ? 404 : 409;
-    return NextResponse.json({ success: false, message }, { status });
+    const message = error instanceof Error ? error.message : 'Erro ao ativar a conta do paciente.';
+    return NextResponse.json({ success: false, message }, { status: 500 });
   }
 }

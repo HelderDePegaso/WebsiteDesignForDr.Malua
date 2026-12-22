@@ -19,9 +19,9 @@ export interface TreatmentPlanInput {
  * Returns the active treatment plan for a patient, or null if none exists.
  */
 export async function getTreatmentPlan(patientUserId: string) {
-  const patient = await prisma.user.findFirst({
-    where: { id: patientUserId, role: 'PATIENT' },
-    select: { id: true, fullName: true },
+  const patient = await prisma.patientProfile.findUnique({
+    where: { userId: patientUserId },
+    select: { userId: true, fullName: true },
   });
 
   if (!patient) return null;
@@ -51,7 +51,7 @@ export async function getTreatmentPlan(patientUserId: string) {
     }));
 
   return {
-    patient: { id: patient.id, fullName: patient.fullName },
+    patient: { id: patient.userId, fullName: patient.fullName },
     activeEncounter: activeEncounter
       ? {
           id: activeEncounter.id,
@@ -84,8 +84,8 @@ export async function getTreatmentPlan(patientUserId: string) {
  * Otherwise a new plan is created.
  */
 export async function upsertTreatmentPlan(input: TreatmentPlanInput) {
-  const patient = await prisma.user.findFirst({
-    where: { id: input.patientUserId, role: 'PATIENT' },
+  const patient = await prisma.patientProfile.findUnique({
+    where: { userId: input.patientUserId },
   });
   if (!patient) throw new Error('Paciente não encontrado.');
 

@@ -38,7 +38,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             id: accessInfo.sessionId,
             OR: [
               { patientUserId: payload.sub },
-              { patientRecord: { is: { accountUserId: payload.sub } } },
+              { patientUserId: payload.sub },
             ],
           },
           select: { id: true },

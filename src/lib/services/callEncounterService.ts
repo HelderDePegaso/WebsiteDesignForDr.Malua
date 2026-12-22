@@ -13,7 +13,6 @@ export async function getOrCreateCallEncounter(input: {
   }
 
   return prisma.$transaction(async (transaction) => {
-    let patientRecordId: string | null = null;
     let patientUserId: string | null = null;
     let title: string;
 
@@ -25,7 +24,6 @@ export async function getOrCreateCallEncounter(input: {
           sessionNumber: true,
           psychologistUserId: true,
           patientUserId: true,
-          patientRecordId: true,
           encounterId: true,
         },
       });
@@ -36,7 +34,6 @@ export async function getOrCreateCallEncounter(input: {
       if (session.encounterId) {
         return transaction.encounter.findUniqueOrThrow({ where: { id: session.encounterId } });
       }
-      patientRecordId = session.patientRecordId;
       patientUserId = session.patientUserId;
       title = `Atendimento clínico - Sessão #${session.sessionNumber}`;
     } else {
@@ -45,10 +42,9 @@ export async function getOrCreateCallEncounter(input: {
         select: {
           id: true,
           createdByUserId: true,
-          patientRecordId: true,
+          patientUserId: true,
           encounterId: true,
           patientName: true,
-          patientRecord: { select: { accountUserId: true } },
         },
       });
       if (!quickCall) throw new VideoSessionError('Chamada rápida não encontrada.', 404);
@@ -58,21 +54,19 @@ export async function getOrCreateCallEncounter(input: {
       if (quickCall.encounterId) {
         return transaction.encounter.findUniqueOrThrow({ where: { id: quickCall.encounterId } });
       }
-      patientRecordId = quickCall.patientRecordId;
-      patientUserId = quickCall.patientRecord?.accountUserId || null;
+      patientUserId = quickCall.patientUserId;
       title = `Atendimento clínico - ${quickCall.patientName || 'chamada rápida'}`;
     }
 
-    if (!patientRecordId) throw new VideoSessionError('A ficha de identidade clínica não está associada à chamada.', 409);
+    if (!patientUserId) throw new VideoSessionError('A ficha de identidade clínica não está associada à chamada.', 409);
 
     let encounter = await transaction.encounter.findFirst({
-      where: { patientRecordId, status: EncounterStatus.OPEN },
+      where: { patientUserId, status: EncounterStatus.OPEN },
       orderBy: { openedAt: 'desc' },
     });
     if (!encounter) {
       encounter = await transaction.encounter.create({
         data: {
-          patientRecordId,
           patientUserId,
           psychologistUserId: input.clinicianId,
           title,

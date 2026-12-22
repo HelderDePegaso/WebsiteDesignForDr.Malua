@@ -138,7 +138,6 @@ model User {
 
   // ── Profiles ──────────────────────────────────────────────
   patientProfile      PatientProfile?
-  patientRecord       PatientRecord?       @relation("PatientAccount")
   psychologistProfile PsychologistProfile?
 
   // ── Sessions (multi-role) ──────────────────────────────────
@@ -154,11 +153,8 @@ model User {
   sessionNotes               SessionNote[]
   uploadedDocuments          PatientDocument[]      @relation("DocumentUploader")
   sessionStatusChanges       SessionStatusHistory[]
-  patientEncounters          Encounter[]            @relation("PatientEncounters")
   psychologistEncounters     Encounter[]            @relation("PsychologistEncounters")
-  patientEvolutions          ClinicalEvolution[]    @relation("PatientEvolutions")
   psychologistEvolutions     ClinicalEvolution[]    @relation("PsychologistEvolutions")
-  patientTreatmentPlans      TreatmentPlan[]        @relation("PatientTreatmentPlans")
   psychologistTreatmentPlans TreatmentPlan[]        @relation("PsychologistTreatmentPlans")
   patientTasksCreated        PatientTask[]          @relation("PatientTaskCreator")
   quickCallsCreated          QuickCall[]            @relation("QuickCallCreator")
@@ -176,6 +172,11 @@ model User {
 model PatientProfile {
   userId                String                  @id @db.Uuid
   patientCode           String                  @unique // e.g. PAT-0001
+  fullName              String
+  email                 String?
+  phone                 String?
+  birthDate             DateTime?               @db.Date
+  gender                Gender?
   address               String?                 @db.Text
   emergencyContactName  String?
   emergencyContactPhone String?
@@ -185,34 +186,14 @@ model PatientProfile {
 
   user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   documents PatientDocument[] @relation("PatientDocuments")
-
-  @@map("patient_profiles")
-}
-
-/// Clinical identity, independent of whether the patient can log in.
-model PatientRecord {
-  id                    String                  @id @default(uuid()) @db.Uuid
-  patientCode           String                  @unique
-  fullName              String
-  email                 String?
-  phone                 String?                 @unique
-  birthDate             DateTime?               @db.Date
-  gender                Gender?
-  address               String?                 @db.Text
-  emergencyContactName  String?
-  emergencyContactPhone String?
-  onboardingStatus      PatientOnboardingStatus @default(PENDING)
-  accountUserId         String?                 @unique @db.Uuid
-  createdAt             DateTime                @default(now()) @db.Timestamptz
-  updatedAt             DateTime                @updatedAt @db.Timestamptz
-
-  account    User?       @relation("PatientAccount", fields: [accountUserId], references: [id], onDelete: SetNull)
-  sessions   Session[]
   encounters Encounter[]
   quickCalls QuickCall[]
+  evolutions ClinicalEvolution[]
+  treatmentPlans TreatmentPlan[]
 
   @@index([fullName])
-  @@map("patient_records")
+  @@index([phone])
+  @@map("patient_profiles")
 }
 
 /// Professional profile for the psychologist (Dr. José Malua).
@@ -307,7 +288,6 @@ model Session {
   id                       String          @id @default(uuid()) @db.Uuid
   sessionNumber            Int             @unique @default(autoincrement())
   patientUserId            String          @db.Uuid
-  patientRecordId          String?         @db.Uuid
   psychologistUserId       String          @db.Uuid
   serviceAreaId            String?         @db.Uuid
   modality                 SessionModality
@@ -328,7 +308,6 @@ model Session {
 
   // ── Relations ─────────────────────────────────────────────
   patient       User           @relation("PatientSessions", fields: [patientUserId], references: [id])
-  patientRecord PatientRecord? @relation(fields: [patientRecordId], references: [id], onDelete: SetNull)
   encounter     Encounter?     @relation(fields: [encounterId], references: [id], onDelete: SetNull)
   psychologist  User           @relation("PsychologistSessions", fields: [psychologistUserId], references: [id])
   serviceArea   ServiceArea?   @relation(fields: [serviceAreaId], references: [id])
@@ -347,7 +326,6 @@ model Session {
   callInvites   CallInvite[]
 
   @@index([patientUserId])
-  @@index([patientRecordId])
   @@index([encounterId])
   @@index([psychologistUserId])
   @@index([psychologistUserId, scheduledStartAt])
@@ -397,7 +375,7 @@ model VideoSession {
 model QuickCall {
   id              String          @id @default(uuid()) @db.Uuid
   createdByUserId String          @db.Uuid
-  patientRecordId String?         @db.Uuid
+  patientUserId   String?         @db.Uuid
   encounterId     String?         @db.Uuid
   expectedPhone   String
   patientName     String?
@@ -409,13 +387,13 @@ model QuickCall {
   updatedAt       DateTime        @updatedAt @db.Timestamptz
 
   createdBy     User           @relation("QuickCallCreator", fields: [createdByUserId], references: [id])
-  patientRecord PatientRecord? @relation(fields: [patientRecordId], references: [id], onDelete: SetNull)
+  patientProfile PatientProfile? @relation(fields: [patientUserId], references: [userId], onDelete: SetNull)
   encounter     Encounter?     @relation(fields: [encounterId], references: [id], onDelete: SetNull)
   videoSession  VideoSession?
   invitations   CallInvite[]
 
   @@index([status, createdAt])
-  @@index([patientRecordId])
+  @@index([patientUserId])
   @@map("quick_calls")
 }
 
@@ -588,7 +566,6 @@ model Article {
 model Encounter {
   id                 String          @id @default(uuid()) @db.Uuid
   patientUserId      String?         @db.Uuid
-  patientRecordId    String?         @db.Uuid
   psychologistUserId String          @db.Uuid
   title              String
   status             EncounterStatus @default(OPEN)
@@ -600,8 +577,7 @@ model Encounter {
   createdAt          DateTime        @default(now()) @db.Timestamptz
   updatedAt          DateTime        @updatedAt @db.Timestamptz
 
-  patient        User?               @relation("PatientEncounters", fields: [patientUserId], references: [id], onDelete: Cascade)
-  patientRecord  PatientRecord?      @relation(fields: [patientRecordId], references: [id], onDelete: Cascade)
+  patientProfile PatientProfile?     @relation(fields: [patientUserId], references: [userId], onDelete: Cascade)
   psychologist   User                @relation("PsychologistEncounters", fields: [psychologistUserId], references: [id], onDelete: Cascade)
   sessions       Session[]
   evolutions     ClinicalEvolution[]
@@ -609,7 +585,6 @@ model Encounter {
   quickCalls     QuickCall[]
 
   @@index([patientUserId])
-  @@index([patientRecordId])
   @@index([psychologistUserId])
   @@map("encounters")
 }
@@ -635,7 +610,7 @@ model ClinicalEvolution {
   createdAt          DateTime @default(now()) @db.Timestamptz
   updatedAt          DateTime @updatedAt @db.Timestamptz
 
-  patient      User       @relation("PatientEvolutions", fields: [patientUserId], references: [id], onDelete: Cascade)
+  patientProfile PatientProfile @relation(fields: [patientUserId], references: [userId], onDelete: Cascade)
   psychologist User       @relation("PsychologistEvolutions", fields: [psychologistUserId], references: [id], onDelete: Cascade)
   encounter    Encounter? @relation(fields: [encounterId], references: [id], onDelete: SetNull)
   session      Session?   @relation(fields: [sessionId], references: [id], onDelete: SetNull)
@@ -667,7 +642,7 @@ model TreatmentPlan {
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @updatedAt @db.Timestamptz
 
-  patient      User       @relation("PatientTreatmentPlans", fields: [patientUserId], references: [id], onDelete: Cascade)
+  patientProfile PatientProfile @relation(fields: [patientUserId], references: [userId], onDelete: Cascade)
   psychologist User       @relation("PsychologistTreatmentPlans", fields: [psychologistUserId], references: [id], onDelete: Cascade)
   encounter    Encounter? @relation(fields: [encounterId], references: [id], onDelete: SetNull)
 

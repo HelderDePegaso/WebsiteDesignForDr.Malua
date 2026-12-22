@@ -16,13 +16,12 @@ import TreatmentPlanTab from './TreatmentPlanTab';
 
 interface PatientItem {
   id: string;
-  clinicalUserId: string | null;
-  patientCode: string | null;
+  clinicalUserId: string;
+  patientCode: string;
   fullName: string;
   email: string | null;
   phone: string | null;
-  status: UserStatus | null;
-  accountLinked: boolean;
+  status: UserStatus;
   onboardingStatus: string | null;
   totalSessions: number;
   lastSessionDate: string | null;
@@ -32,13 +31,12 @@ interface PatientItem {
 
 interface PatientDetail {
   id: string;
-  clinicalUserId: string | null;
-  accountLinked: boolean;
+  clinicalUserId: string;
   patientCode: string | null;
   fullName: string;
   email: string | null;
   phone: string | null;
-  status: UserStatus | null;
+  status: UserStatus;
   birthDate: string | null;
   gender: string | null;
   address: string | null;
@@ -84,7 +82,7 @@ interface CreatedPatientResult {
   patientCode: string;
   fullName: string;
   email: string | null;
-  accountLinked: boolean;
+  status: UserStatus;
   temporaryPassword?: string;
 }
 
@@ -139,35 +137,6 @@ function formatBytes(bytes: number) {
 function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose: () => void }) {
   const { data: patient, loading, error, refetch } = useFetch<PatientDetail>(`/api/admin/pacientes/${patientId}`);
   const [activeTab, setActiveTab] = useState<'info' | 'sessions' | 'evolution' | 'treatment' | 'documents'>('info');
-  const [accountLinking, setAccountLinking] = useState(false);
-  const [accountLinkError, setAccountLinkError] = useState<string | null>(null);
-
-  const linkMatchingAccount = async () => {
-    setAccountLinking(true);
-    setAccountLinkError(null);
-    try {
-      const candidateResponse = await fetch(`/api/admin/pacientes/${patientId}/account`);
-      const candidatePayload = await candidateResponse.json();
-      if (!candidateResponse.ok) throw new Error(candidatePayload.message || 'Não foi possível procurar uma conta.');
-      const candidate = candidatePayload.data as { id: string; fullName: string; email: string | null } | null;
-      if (!candidate) throw new Error('Não foi encontrada uma conta ativa com este telefone.');
-      if (!window.confirm(`Associar a conta de ${candidate.fullName} (${candidate.email || 'sem e-mail'}) a esta ficha?`)) return;
-
-      const response = await fetch(`/api/admin/pacientes/${patientId}/account`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: candidate.id, confirmLink: true }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message || 'Não foi possível associar a conta.');
-      await refetch();
-    } catch (linkError) {
-      setAccountLinkError(linkError instanceof Error ? linkError.message : 'Erro ao associar conta.');
-    } finally {
-      setAccountLinking(false);
-    }
-  };
-
   return (
     <div className="fixed inset-0 z-40 bg-[var(--background)] flex flex-col overflow-hidden">
       {/* Top Bar */}
@@ -274,25 +243,10 @@ function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose:
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <span className={`text-[11px] font-bold px-3 py-1 rounded-full ${patient.status ? STATUS_COLORS[patient.status] : 'bg-amber-500/10 text-amber-700'}`}>
-                        {patient.status ? STATUS_LABELS[patient.status] : 'Sem conta de acesso'}
+                        {STATUS_LABELS[patient.status]}
                       </span>
                     </div>
                   </div>
-
-                  {!patient.accountLinked && (
-                    <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-sm text-[var(--foreground)]">Esta ficha ainda não tem conta de acesso associada.</p>
-                      <button
-                        type="button"
-                        onClick={linkMatchingAccount}
-                        disabled={accountLinking || !patient.phone}
-                        className="px-4 py-2 rounded-lg bg-[var(--primary)] text-white text-xs font-semibold disabled:opacity-50"
-                      >
-                        {accountLinking ? 'A procurar...' : 'Associar conta pelo telefone'}
-                      </button>
-                      {accountLinkError && <p className="w-full text-xs text-red-600">{accountLinkError}</p>}
-                    </div>
-                  )}
 
                   {/* Info Grid */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -301,7 +255,7 @@ function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose:
                       { icon: Phone, label: 'Telefone', value: patient.phone || 'N/A' },
                       { icon: Calendar, label: 'Data de Nascimento', value: patient.birthDate ? formatDate(patient.birthDate) : 'N/A' },
                       { icon: User, label: 'Género', value: patient.gender ? (GENDER_LABELS[patient.gender] || patient.gender) : 'N/A' },
-                      { icon: Shield, label: 'Estado da Conta', value: patient.status ? STATUS_LABELS[patient.status] : 'Sem conta associada' },
+                      { icon: Shield, label: 'Estado da Conta', value: STATUS_LABELS[patient.status] },
                       { icon: Stethoscope, label: 'Estado de Onboarding', value: patient.onboardingStatus || 'N/A' },
                     ].map(({ icon: Icon, label, value }) => (
                       <div key={label} className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2">
@@ -531,7 +485,7 @@ function RegisterPatientPage({ onClose, onSuccess }: { onClose: () => void; onSu
                 </div>
                 <div>
                   <h2 className="text-xl font-serif font-bold text-[var(--foreground)]">Registar Novo Paciente</h2>
-                  <p className="text-xs text-[var(--muted-foreground)] mt-0.5">Crie uma ficha clínica com ou sem conta de acesso para o paciente.</p>
+                  <p className="text-xs text-[var(--muted-foreground)] mt-0.5">Crie a ficha clínica e a conta associada do paciente; o acesso ao portal pode ficar inativo.</p>
                 </div>
               </div>
 
@@ -679,9 +633,9 @@ function RegisterPatientPage({ onClose, onSuccess }: { onClose: () => void; onSu
                     className="mt-1 accent-[var(--primary)]"
                   />
                   <span>
-                    Criar uma conta de paciente agora
+                    Ativar acesso ao portal agora
                     <span className="block text-xs text-[var(--muted-foreground)] mt-1">
-                      Desmarque para criar apenas a ficha clínica e permitir acesso anónimo por convite de chamada.
+                      Mesmo desmarcado, será criada uma conta inativa associada à ficha. Pode ativar o acesso mais tarde.
                     </span>
                   </span>
                 </label>
@@ -770,8 +724,8 @@ function RegisterPatientPage({ onClose, onSuccess }: { onClose: () => void; onSu
             <div className="w-full bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 space-y-4 text-left shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono text-[var(--muted-foreground)] uppercase">{createdPatient.patientCode}</span>
-                <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${createdPatient.accountLinked ? 'bg-emerald-500/10 text-emerald-700' : 'bg-amber-500/10 text-amber-700'}`}>
-                  {createdPatient.accountLinked ? 'Conta ativa' : 'Sem conta'}
+                <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${createdPatient.status === 'ACTIVE' ? 'bg-emerald-500/10 text-emerald-700' : 'bg-amber-500/10 text-amber-700'}`}>
+                  {createdPatient.status === 'ACTIVE' ? 'Conta ativa' : 'Conta inativa'}
                 </span>
               </div>
               <p className="font-serif font-bold text-xl text-[var(--foreground)]">{createdPatient.fullName}</p>
@@ -979,7 +933,7 @@ export default function PacientesPage() {
                     </span>
                   </div>
                   <span className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full ${patient.status ? STATUS_COLORS[patient.status] : 'bg-amber-500/10 text-amber-700'}`}>
-                    {patient.status ? STATUS_LABELS[patient.status] : 'Sem conta'}
+                    {STATUS_LABELS[patient.status]}
                   </span>
                 </div>
 

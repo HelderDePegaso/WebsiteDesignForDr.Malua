@@ -1,5 +1,5 @@
 import prisma from '@/lib/prisma';
-import { SessionStatus, SessionModality, UserRole, UserStatus } from '@prisma/client';
+import { SessionStatus, SessionModality } from '@prisma/client';
 
 export interface DashboardStats {
   sessionsToday: {
@@ -59,7 +59,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
       },
     },
     include: {
-      patient: true,
+      patient: { include: { patientProfile: true } },
       serviceArea: true,
     },
     orderBy: {
@@ -80,21 +80,12 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   }
 
   // 2. Active Patients count
-  const activePatientsTotal = await prisma.user.count({
-    where: {
-      role: UserRole.PATIENT,
-      status: UserStatus.ACTIVE,
-    },
+  const activePatientsTotal = await prisma.patientProfile.count({
+    where: { onboardingStatus: { not: 'INACTIVE' } },
   });
 
-  const newPatientsThisMonth = await prisma.user.count({
-    where: {
-      role: UserRole.PATIENT,
-      status: UserStatus.ACTIVE,
-      createdAt: {
-        gte: startOfMonth,
-      },
-    },
+  const newPatientsThisMonth = await prisma.patientProfile.count({
+    where: { createdAt: { gte: startOfMonth } },
   });
 
   // 3. Requested Sessions awaiting confirmation
@@ -152,8 +143,8 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     sessionNumber: s.sessionNumber,
     scheduledStartAt: s.scheduledStartAt ? s.scheduledStartAt.toISOString() : '',
     scheduledEndAt: s.scheduledEndAt ? s.scheduledEndAt.toISOString() : '',
-    patientName: s.patient.fullName,
-    patientEmail: s.patient.email,
+    patientName: s.patient.patientProfile?.fullName || s.patient.fullName,
+    patientEmail: s.patient.patientProfile?.email || s.patient.email,
     modality: s.modality,
     status: s.status,
     serviceAreaName: s.serviceArea?.name || null,

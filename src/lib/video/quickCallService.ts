@@ -1,9 +1,11 @@
-import { QuickCallStatus, UserRole } from '@prisma/client';
+import { QuickCallStatus, UserRole, UserStatus } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { isValidPhone, normalizePhone } from '@/lib/auth/identifier';
 import { getConfiguredVideoProvider } from './videoProviderConfig';
 import { generateNextPatientCode } from '@/lib/services/patientService';
 import { CallAccessError } from './callAccessService';
+import bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
 
 export async function createQuickCall(input: {
   creatorUserId: string;
@@ -23,35 +25,44 @@ export async function createQuickCall(input: {
     throw new CallAccessError('Apenas profissionais podem iniciar chamadas rápidas.', 403);
   }
 
-  const patientRecords = await prisma.patientRecord.findMany({
-    where: { phone: { not: null } },
-    select: { id: true, fullName: true, phone: true },
+  let patientProfile = await prisma.patientProfile.findFirst({
+    where: { phone: expectedPhone },
+    include: { user: true },
   });
-  let patientRecord = patientRecords.find((record) =>
-    record.phone && normalizePhone(record.phone) === expectedPhone,
-  ) || null;
 
-  if (!patientRecord) {
+  if (!patientProfile) {
     const patientName = input.patientName?.trim();
     if (!patientName) {
       throw new CallAccessError('Informe o nome do paciente para criar a respetiva ficha clínica.', 400);
     }
-    patientRecord = await prisma.patientRecord.create({
+    const passwordHash = await bcrypt.hash(randomBytes(32).toString('base64url'), 10);
+    const patientCode = await generateNextPatientCode();
+    const patientUser = await prisma.user.create({
       data: {
-        patientCode: await generateNextPatientCode(),
         fullName: patientName,
-        phone: expectedPhone,
+        passwordHash,
+        role: UserRole.PATIENT,
+        status: UserStatus.INACTIVE,
+        patientProfile: { create: {
+          patientCode,
+          fullName: patientName,
+          phone: expectedPhone,
+        } },
       },
-      select: { id: true, fullName: true, phone: true },
+      include: { patientProfile: true },
     });
+    patientProfile = patientUser.patientProfile ? { ...patientUser.patientProfile, user: patientUser } : null;
+  }
+  if (!patientProfile) {
+    throw new CallAccessError('A conta do paciente não tem uma ficha clínica associada.', 409);
   }
 
   const quickCall = await prisma.quickCall.create({
     data: {
       createdByUserId: creator.id,
-      patientRecordId: patientRecord.id,
+      patientUserId: patientProfile.userId,
       expectedPhone,
-      patientName: input.patientName?.trim() || patientRecord.fullName,
+      patientName: input.patientName?.trim() || patientProfile.fullName,
       provider: getConfiguredVideoProvider(),
       status: QuickCallStatus.WAITING,
     },

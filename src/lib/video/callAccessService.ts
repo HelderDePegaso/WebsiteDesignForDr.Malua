@@ -47,8 +47,7 @@ export async function createCallInvite(input: {
     const session = await prisma.session.findUnique({
       where: { id: input.sessionId },
       include: {
-        patient: { select: { phone: true, fullName: true } },
-        patientRecord: { select: { phone: true, fullName: true, accountUserId: true } },
+        patient: { select: { phone: true, fullName: true, status: true, patientProfile: { select: { phone: true, fullName: true } } } },
       },
     });
     if (!session) throw new CallAccessError('Consulta não encontrada.', 404);
@@ -61,13 +60,13 @@ export async function createCallInvite(input: {
     if (session.modality === SessionModality.PRESENTIAL) {
       throw new CallAccessError('A consulta não está configurada para videochamada.', 409);
     }
-    expectedPhone = session.patientRecord?.phone || session.patient.phone;
-    patientName = session.patientRecord?.fullName || session.patient.fullName;
-    requiresAccount = Boolean(session.patientRecord?.accountUserId);
+    expectedPhone = session.patient.patientProfile?.phone || session.patient.phone;
+    patientName = session.patient.patientProfile?.fullName || session.patient.fullName;
+    requiresAccount = session.patient.status === 'ACTIVE';
   } else if (input.quickCallId) {
     const quickCall = await prisma.quickCall.findUnique({
       where: { id: input.quickCallId },
-      include: { patientRecord: { select: { accountUserId: true, fullName: true } } },
+      include: { patientProfile: { select: { userId: true, fullName: true, phone: true, user: { select: { status: true } } } } },
     });
     if (!quickCall) throw new CallAccessError('Chamada rápida não encontrada.', 404);
     if (input.creatorRole === UserRole.PSYCHOLOGIST && quickCall.createdByUserId !== input.creatorUserId) {
@@ -77,8 +76,8 @@ export async function createCallInvite(input: {
       throw new CallAccessError('Esta chamada rápida já foi encerrada.', 409);
     }
     expectedPhone = quickCall.expectedPhone;
-    patientName = quickCall.patientRecord?.fullName || quickCall.patientName || 'Paciente';
-    requiresAccount = Boolean(quickCall.patientRecord?.accountUserId);
+    patientName = quickCall.patientProfile?.fullName || quickCall.patientName || 'Paciente';
+    requiresAccount = quickCall.patientProfile?.user.status === 'ACTIVE';
   }
 
   const normalizedPhone = expectedPhone ? normalizePhone(expectedPhone) : '';
@@ -141,13 +140,12 @@ export async function redeemCallInvite(input: {
         select: {
           id: true,
           patientUserId: true,
-          patientRecord: { select: { accountUserId: true } },
         },
       },
       quickCall: {
         select: {
           id: true,
-          patientRecord: { select: { accountUserId: true } },
+          patientUserId: true,
         },
       },
     },
@@ -172,9 +170,7 @@ export async function redeemCallInvite(input: {
   }
 
   if (invite.requiresAccount) {
-    const expectedUserId = invite.session?.patientRecord?.accountUserId
-      || invite.session?.patientUserId
-      || invite.quickCall?.patientRecord?.accountUserId;
+    const expectedUserId = invite.session?.patientUserId || invite.quickCall?.patientUserId;
     if (!input.authenticatedUserId) {
       throw new CallAccessError('Inicie sessão na conta de paciente associada antes de continuar.', 401);
     }
@@ -232,8 +228,7 @@ export async function getCallGrant(rawToken: string | undefined, target: {
             select: {
               id: true,
               status: true,
-              patient: { select: { fullName: true } },
-              patientRecord: { select: { fullName: true } },
+              patient: { select: { fullName: true, patientProfile: { select: { fullName: true } } } },
             },
           },
             quickCall: {
@@ -241,7 +236,7 @@ export async function getCallGrant(rawToken: string | undefined, target: {
                 id: true,
                 status: true,
                 patientName: true,
-                patientRecord: { select: { fullName: true } },
+                patientProfile: { select: { fullName: true } },
               },
             },
         },
@@ -266,9 +261,9 @@ export async function getCallGrant(rawToken: string | undefined, target: {
     id: grant.id,
     sessionId: invite.sessionId,
     quickCallId: invite.quickCallId,
-    patientName: invite.session?.patientRecord?.fullName
+    patientName: invite.session?.patient.patientProfile?.fullName
       || invite.session?.patient.fullName
-      || invite.quickCall?.patientRecord?.fullName
+      || invite.quickCall?.patientProfile?.fullName
       || invite.quickCall?.patientName
       || 'Paciente',
     expectedPhone: invite.expectedPhone,

@@ -159,9 +159,8 @@ export async function getOrCreateVideoSession(
   const session = await prisma.session.findUnique({
     where: { id: sessionId },
     include: {
-      patient: { select: { id: true, fullName: true, email: true } },
+      patient: { select: { id: true, fullName: true, email: true, patientProfile: { select: { fullName: true } } } },
       psychologist: { select: { id: true, fullName: true } },
-      patientRecord: { select: { accountUserId: true } },
       videoSession: true,
     },
   });
@@ -201,7 +200,7 @@ export async function getOrCreateVideoSession(
     roomName: videoSession.roomName,
     roomIdentifier: videoSession.roomName,
     isOwner,
-    patientName: session.patient.fullName,
+    patientName: session.patient.patientProfile?.fullName || session.patient.fullName,
     psychologistName: session.psychologist.fullName,
     sessionStatus: session.status,
     scheduledStartAt: session.scheduledStartAt?.toISOString() || null,
@@ -226,7 +225,7 @@ export async function getOrCreateQuickCallVideoSession(
     where: { id: quickCallId },
     include: {
       createdBy: { select: { fullName: true } },
-      patientRecord: { select: { accountUserId: true, fullName: true } },
+      patientProfile: { select: { userId: true, fullName: true } },
       videoSession: true,
     },
   });
@@ -236,7 +235,7 @@ export async function getOrCreateQuickCallVideoSession(
   }
 
   const isOwner = quickCall.createdByUserId === user.id || user.role === UserRole.ADMIN;
-  const isPatient = quickCall.patientRecord?.accountUserId === user.id;
+  const isPatient = quickCall.patientProfile?.userId === user.id;
   const grant = await getCallGrant(user.callAccessToken, { quickCallId });
   if (!isOwner && !isPatient && !grant) {
     throw new VideoSessionError('Acesso negado a esta chamada rápida.', 403);
@@ -258,7 +257,7 @@ export async function getOrCreateQuickCallVideoSession(
     roomName: videoSession.roomName,
     roomIdentifier: videoSession.roomName,
     isOwner,
-    patientName: quickCall.patientRecord?.fullName || quickCall.patientName || 'Paciente',
+    patientName: quickCall.patientProfile?.fullName || quickCall.patientName || 'Paciente',
     psychologistName: quickCall.createdBy.fullName,
     sessionStatus: quickCall.status,
     scheduledStartAt: null,
@@ -342,11 +341,11 @@ export async function markVideoSessionStarted(sessionId: string, user: Requestin
 export async function markQuickCallVideoStarted(quickCallId: string, user: RequestingUser): Promise<void> {
   const quickCall = await prisma.quickCall.findUnique({
     where: { id: quickCallId },
-    include: { videoSession: true, patientRecord: { select: { accountUserId: true } } },
+    include: { videoSession: true, patientProfile: { select: { userId: true } } },
   });
   if (!quickCall) throw new VideoSessionError('Chamada rápida não encontrada.', 404);
   const isOwner = quickCall.createdByUserId === user.id || user.role === UserRole.ADMIN;
-  const isPatient = quickCall.patientRecord?.accountUserId === user.id;
+  const isPatient = quickCall.patientProfile?.userId === user.id;
   const grant = await getCallGrant(user.callAccessToken, { quickCallId });
   if (!isOwner && !isPatient && !grant) throw new VideoSessionError('Acesso negado a esta chamada rápida.', 403);
   if (!quickCall.videoSession) throw new VideoSessionError('A sala de vídeo ainda não foi preparada.', 400);
@@ -426,12 +425,12 @@ export async function endQuickCallVideoSession(
 ): Promise<{ success: boolean; message: string }> {
   const quickCall = await prisma.quickCall.findUnique({
     where: { id: quickCallId },
-    include: { videoSession: true, patientRecord: { select: { accountUserId: true } } },
+    include: { videoSession: true, patientProfile: { select: { userId: true } } },
   });
   if (!quickCall) throw new VideoSessionError('Chamada rápida não encontrada.', 404);
 
   const isOwner = quickCall.createdByUserId === user.id || user.role === UserRole.ADMIN;
-  const isPatient = quickCall.patientRecord?.accountUserId === user.id;
+  const isPatient = quickCall.patientProfile?.userId === user.id;
   const grant = await getCallGrant(user.callAccessToken, { quickCallId });
   if (!isOwner && !isPatient && !grant) throw new VideoSessionError('Acesso negado.', 403);
   if (!isOwner) return { success: true, message: 'Saiu da chamada.' };

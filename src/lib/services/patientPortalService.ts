@@ -24,8 +24,7 @@ export async function getPatientOverview(userId: string) {
     where: { id: userId, role: UserRole.PATIENT, status: 'ACTIVE' },
     select: {
       id: true,
-      fullName: true,
-      patientProfile: { select: { patientCode: true } },
+      patientProfile: { select: { patientCode: true, fullName: true } },
     },
   });
   if (!user) throw new PatientPortalError('Conta de paciente não encontrada ou inativa.', 404);
@@ -61,7 +60,7 @@ export async function getPatientOverview(userId: string) {
 
   return {
     patient: {
-      fullName: user.fullName,
+      fullName: user.patientProfile?.fullName || '',
       patientCode: user.patientProfile?.patientCode || null,
     },
     sessions,
@@ -82,10 +81,7 @@ export async function getPatientOverview(userId: string) {
 export async function getPatientSessions(userId: string) {
   const sessions = await prisma.session.findMany({
     where: {
-      OR: [
-        { patientUserId: userId },
-        { patientRecord: { is: { accountUserId: userId } } },
-      ],
+      patientUserId: userId,
     },
     select: {
       id: true,
@@ -145,10 +141,7 @@ export async function getPatientSessionDetails(input: {
       id: input.sessionId,
       ...(input.userId
         ? {
-            OR: [
-              { patientUserId: input.userId },
-              { patientRecord: { is: { accountUserId: input.userId } } },
-            ],
+            patientUserId: input.userId,
           }
         : {}),
     },
@@ -275,7 +268,6 @@ export async function updatePatientTaskStatus(input: {
       session: {
         select: {
           patientUserId: true,
-          patientRecord: { select: { accountUserId: true } },
         },
       },
     },
@@ -287,7 +279,6 @@ export async function updatePatientTaskStatus(input: {
   if (input.userId) {
     if (
       task.session.patientUserId !== input.userId
-      && task.session.patientRecord?.accountUserId !== input.userId
     ) {
       throw new PatientPortalError('Não tem autorização para atualizar esta tarefa.', 403);
     }

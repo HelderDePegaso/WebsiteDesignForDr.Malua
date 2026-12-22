@@ -2,6 +2,7 @@ import prisma from '@/lib/prisma';
 import { getConfiguredVideoProvider } from '@/lib/video/videoProviderConfig';
 import { SessionStatus, SessionModality, UserRole, UserStatus, PatientOnboardingStatus, Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
 import { generateNextPatientCode } from './patientService';
 
 export interface SessionFilterQuery {
@@ -107,9 +108,9 @@ export async function getSessions(filters: SessionFilterQuery) {
     id: s.id,
     sessionNumber: s.sessionNumber,
     patientUserId: s.patientUserId,
-    patientName: s.patient.fullName,
-    patientEmail: s.patient.email,
-    patientPhone: s.patient.phone,
+    patientName: s.patient.patientProfile?.fullName || s.patient.fullName,
+    patientEmail: s.patient.patientProfile?.email || s.patient.email,
+    patientPhone: s.patient.patientProfile?.phone || s.patient.phone,
     patientCode: s.patient.patientProfile?.patientCode || null,
     serviceAreaId: s.serviceAreaId,
     serviceAreaName: s.serviceArea?.name || null,
@@ -164,9 +165,9 @@ export async function getSessionById(sessionId: string, psychologistUserId?: str
     id: session.id,
     sessionNumber: session.sessionNumber,
     patientUserId: session.patientUserId,
-    patientName: session.patient.fullName,
-    patientEmail: session.patient.email,
-    patientPhone: session.patient.phone,
+    patientName: session.patient.patientProfile?.fullName || session.patient.fullName,
+    patientEmail: session.patient.patientProfile?.email || session.patient.email,
+    patientPhone: session.patient.patientProfile?.phone || session.patient.phone,
     patientCode: session.patient.patientProfile?.patientCode || null,
     emergencyContactName: session.patient.patientProfile?.emergencyContactName || null,
     emergencyContactPhone: session.patient.patientProfile?.emergencyContactPhone || null,
@@ -344,7 +345,11 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
   const phone = input.phone?.trim() || null;
 
   // 1. Find or create patient user
-  let patientUser = await prisma.user.findFirst({
+  const matchingProfile = await prisma.patientProfile.findFirst({
+    where: { OR: [...(email ? [{ email }] : []), ...(phone ? [{ phone }] : [])] },
+    include: { user: { include: { patientProfile: true } } },
+  });
+  let patientUser = matchingProfile?.user || await prisma.user.findFirst({
     where: {
       OR: [
         ...(email ? [{ email }] : []),
@@ -352,12 +357,12 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
       ],
       role: UserRole.PATIENT,
     },
-    include: { patientProfile: true, patientRecord: true },
+    include: { patientProfile: true },
   });
 
   if (!patientUser) {
     const patientCode = await generateNextPatientCode();
-    const defaultPassword = await bcrypt.hash('Paciente.123!', 10);
+    const defaultPassword = await bcrypt.hash(randomBytes(32).toString('base64url'), 10);
 
     patientUser = await prisma.user.create({
       data: {
@@ -371,36 +376,31 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
         patientProfile: {
           create: {
             patientCode,
+            fullName: input.fullName,
+            email: input.email || null,
+            phone: input.phone || null,
             onboardingStatus: PatientOnboardingStatus.PENDING,
           },
         },
-        patientRecord: {
-          create: {
-            patientCode,
-            fullName,
-            email,
-            phone,
-          },
-        },
       },
-      include: { patientProfile: true, patientRecord: true },
+      include: { patientProfile: true },
     });
   }
 
-  if (!patientUser.patientRecord) {
+  if (!patientUser.patientProfile) {
     patientUser = await prisma.user.update({
       where: { id: patientUser.id },
       data: {
-        patientRecord: {
+        patientProfile: {
           create: {
-            patientCode: patientUser.patientProfile?.patientCode || await generateNextPatientCode(),
+            patientCode: await generateNextPatientCode(),
             fullName: patientUser.fullName,
             email: patientUser.email,
             phone: patientUser.phone,
           },
         },
       },
-      include: { patientProfile: true, patientRecord: true },
+      include: { patientProfile: true },
     });
   }
 
@@ -438,14 +438,12 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
   // 5. Create Session with status REQUESTED
   const modality = input.modality || SessionModality.ONLINE;
 
-  const patientRecordId = patientUser.patientRecord?.id;
-  if (!patientRecordId) throw new Error('Ficha clínica do paciente não encontrada.');
+  if (!patientUser.patientProfile) throw new Error('Ficha clínica do paciente não encontrada.');
 
   const session = await prisma.session.create({
     data: {
       videoProvider,
       patientUserId: patientUser.id,
-      patientRecordId,
       psychologistUserId: adminUser.id,
       serviceAreaId,
       modality,
@@ -473,7 +471,7 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
       },
     },
     include: {
-      patient: true,
+      patient: { include: { patientProfile: true } },
       serviceArea: true,
     },
   });
@@ -495,7 +493,7 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
   return {
     id: session.id,
     sessionNumber: session.sessionNumber,
-    patientName: session.patient.fullName,
+    patientName: session.patient.patientProfile?.fullName || session.patient.fullName,
     status: session.status,
     scheduledStartAt: session.scheduledStartAt ? session.scheduledStartAt.toISOString() : null,
   };
