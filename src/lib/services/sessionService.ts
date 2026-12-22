@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma';
+import { getConfiguredVideoProvider } from '@/lib/video/videoProviderConfig';
 import { SessionStatus, SessionModality, UserRole, UserStatus, PatientOnboardingStatus, Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { generateNextPatientCode } from './patientService';
@@ -331,6 +332,7 @@ export async function createSessionNote(
  * If date/time is NOT provided by frontend, scheduledStartAt and scheduledEndAt remain null.
  */
 export async function createPublicBookingRequest(input: PublicBookingInput) {
+  const videoProvider = getConfiguredVideoProvider();
   const email = input.email?.trim() ? input.email.trim().toLowerCase() : null;
   const fullName = input.fullName.trim();
   const phone = input.phone?.trim() || null;
@@ -407,6 +409,7 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
 
   const session = await prisma.session.create({
     data: {
+      videoProvider,
       patientUserId: patientUser.id,
       psychologistUserId: adminUser.id,
       serviceAreaId,

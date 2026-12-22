@@ -3,28 +3,18 @@
 import React, { useEffect, useState, use } from 'react';
 import Link from 'next/link';
 import { Video, ShieldCheck, Lock, AlertCircle, ArrowLeft, Loader2, Calendar, Clock } from 'lucide-react';
-import { DailyVideoCallContainer } from '@/components/video/DailyVideoCallContainer';
+import { VideoCallStage } from '@/components/video/VideoCallStage';
+import type { VideoCallData } from '@/lib/video/videoTypes';
 
 interface PageProps {
   params: Promise<{ sessionId: string }>;
-}
-
-interface VideoSessionData {
-  sessionId: string;
-  sessionNumber: number;
-  roomUrl: string;
-  token: string;
-  isOwner: boolean;
-  patientName: string;
-  psychologistName: string;
-  scheduledStartAt: string | null;
 }
 
 export default function PatientAtendimentoOnlinePage({ params }: PageProps) {
   const resolvedParams = use(params);
   const sessionId = resolvedParams.sessionId;
 
-  const [videoData, setVideoData] = useState<VideoSessionData | null>(null);
+  const [videoData, setVideoData] = useState<VideoCallData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [callEnded, setCallEnded] = useState(false);
@@ -152,13 +142,8 @@ export default function PatientAtendimentoOnlinePage({ params }: PageProps) {
 
         {videoData && !loading && !error && !callEnded && (
           <div className="h-[650px] w-full">
-            <DailyVideoCallContainer
-              sessionId={videoData.sessionId}
-              roomUrl={videoData.roomUrl}
-              token={videoData.token}
-              isOwner={videoData.isOwner}
-              patientName={videoData.patientName}
-              psychologistName={videoData.psychologistName}
+            <VideoCallStage
+              data={videoData}
               onCallEnded={() => setCallEnded(true)}
             />
           </div>

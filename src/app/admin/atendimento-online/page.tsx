@@ -7,7 +7,8 @@ import {
 } from 'lucide-react';
 import { useFetch } from '@/hooks/useFetch';
 import { SessionStatus } from '@prisma/client';
-import { DailyVideoCallContainer } from '@/components/video/DailyVideoCallContainer';
+import { VideoCallStage } from '@/components/video/VideoCallStage';
+import type { VideoCallData } from '@/lib/video/videoTypes';
 
 // ── Types ────────────────────────────────────────────────────────────────
 
@@ -30,21 +31,12 @@ interface OnlineQueueData {
   totalOnlineToday: number;
 }
 
-interface ActiveCallData {
-  sessionId: string;
-  roomUrl: string;
-  token: string;
-  isOwner: boolean;
-  patientName: string;
-  psychologistName: string;
-}
-
 // ── Main Component ──────────────────────────────────────────────────────
 
 export default function AtendimentoOnlinePage() {
   const { data, loading, error, refetch } = useFetch<OnlineQueueData>('/api/admin/atendimento-online/queue');
 
-  const [activeCall, setActiveCall] = useState<ActiveCallData | null>(null);
+  const [activeCall, setActiveCall] = useState<VideoCallData | null>(null);
   const [joiningSessionId, setJoiningSessionId] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
 
@@ -73,14 +65,7 @@ export default function AtendimentoOnlinePage() {
         throw new Error(result.message || 'Erro ao preparar sala de vídeo.');
       }
 
-      setActiveCall({
-        sessionId: result.data.sessionId,
-        roomUrl: result.data.roomUrl,
-        token: result.data.token,
-        isOwner: result.data.isOwner,
-        patientName: result.data.patientName,
-        psychologistName: result.data.psychologistName,
-      });
+      setActiveCall(result.data);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Falha ao entrar na consulta.';
       setJoinError(msg);
@@ -100,7 +85,7 @@ export default function AtendimentoOnlinePage() {
             <span>Consultório de Atendimento Online</span>
           </h1>
           <p className="text-xs text-[var(--muted-foreground)] mt-1">
-            Sala virtual encriptada com infraestrutura Daily.co para videoconsultas em tempo real.
+            Sala virtual para videoconsultas em tempo real.
           </p>
         </div>
 
@@ -126,13 +111,8 @@ export default function AtendimentoOnlinePage() {
           {activeCall ? (
             /* Live Daily Video Call Container */
             <div className="h-[600px] w-full">
-              <DailyVideoCallContainer
-                sessionId={activeCall.sessionId}
-                roomUrl={activeCall.roomUrl}
-                token={activeCall.token}
-                isOwner={activeCall.isOwner}
-                patientName={activeCall.patientName}
-                psychologistName={activeCall.psychologistName}
+              <VideoCallStage
+                data={activeCall}
                 onCallEnded={() => {
                   setActiveCall(null);
                   refetch();
@@ -147,7 +127,7 @@ export default function AtendimentoOnlinePage() {
               <div className="flex items-center justify-between relative z-10">
                 <div className="flex items-center gap-2 px-3 py-1 bg-white/10 backdrop-blur-md rounded-full text-xs text-white">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span>Sala Virtual Daily.co</span>
+                  <span>Sala Virtual</span>
                 </div>
                 {currentSession && (
                   <div className="px-3 py-1 bg-indigo-600/80 backdrop-blur-md rounded-full text-xs text-white font-semibold animate-pulse">
@@ -183,7 +163,7 @@ export default function AtendimentoOnlinePage() {
               {/* Bottom Launch Button */}
               <div className="relative z-10 flex items-center justify-between bg-white/10 backdrop-blur-md p-3.5 rounded-xl border border-white/15">
                 <div className="text-xs text-white/70">
-                  <span>Infraestrutura ativa com WebRTC nativo & Daily.co</span>
+                  <span>Videochamada em tempo real</span>
                 </div>
 
                 <button
@@ -210,9 +190,8 @@ export default function AtendimentoOnlinePage() {
           {/* Technical Info */}
           <div className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-xs">
             <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-              <span className="font-semibold text-[var(--foreground)]">💡 Integração Ativa Daily.co:</span>{' '}
-              As videochamadas utilizam salas criadas sob demanda no Daily.co com tokens de acesso encriptados e temporários.
-              Tanto o psicólogo quanto o paciente comunicam diretamente com transmissão de vídeo HD e áudio de baixa latência.
+              <span className="font-semibold text-[var(--foreground)]">Sala de vídeo:</span>{' '}
+              O provedor é definido no agendamento de cada consulta.
             </p>
           </div>
         </div>
@@ -305,7 +284,7 @@ export default function AtendimentoOnlinePage() {
             </h4>
             <p className="text-[11px] leading-relaxed">
               Os pacientes registados podem aceder diretamente através do seu portal de atendimento online.
-              Ao clicar em <b>Iniciar</b>, a sala encriptada Daily.co é criada automaticamente e a permissão é concedida.
+              Ao clicar em <b>Iniciar</b>, a sala da consulta é preparada automaticamente.
             </p>
           </div>
         </div>

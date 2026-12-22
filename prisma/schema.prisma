@@ -65,6 +65,12 @@ enum VideoSessionStatus {
   FAILED
 }
 
+/// Provedor de vídeo escolhido no momento da criação da consulta.
+enum VideoProvider {
+  DAILY
+  AGORA
+}
+
 /// How the appointment takes place
 enum SessionModality {
   ONLINE
@@ -262,6 +268,7 @@ model Session {
   psychologistUserId       String          @db.Uuid
   serviceAreaId            String?         @db.Uuid
   modality                 SessionModality
+  videoProvider            VideoProvider   @default(DAILY)
   status                   SessionStatus   @default(REQUESTED)
   scheduledStartAt         DateTime?       @db.Timestamptz
   scheduledEndAt           DateTime?       @db.Timestamptz
@@ -306,7 +313,7 @@ model VideoSession {
   sessionId String             @unique @db.Uuid
   provider  String             @default("DAILY")
   roomName  String             @unique
-  roomUrl   String
+  roomUrl   String?
   status    VideoSessionStatus @default(PREPARING)
   startedAt DateTime?          @db.Timestamptz
   endedAt   DateTime?          @db.Timestamptz

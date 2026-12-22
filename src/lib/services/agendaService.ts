@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma';
+import { getConfiguredVideoProvider } from '@/lib/video/videoProviderConfig';
 import { SessionModality, SessionStatus, UserRole } from '@prisma/client';
 
 export interface AgendaQuery {
@@ -156,6 +157,7 @@ export async function createBooking(data: {
   scheduledEndAt: Date | string;
   createdByUserId: string;
 }) {
+  const videoProvider = getConfiguredVideoProvider();
   // Fetch psychologist admin
   const psychologist = await prisma.user.findFirst({
     where: { role: UserRole.ADMIN },
@@ -193,6 +195,7 @@ export async function createBooking(data: {
 
   const session = await prisma.session.create({
     data: {
+      videoProvider,
       patientUserId: data.patientUserId,
       psychologistUserId: psychologist.id,
       serviceAreaId: data.serviceAreaId || null,

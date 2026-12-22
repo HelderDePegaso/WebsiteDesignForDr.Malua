@@ -1,6 +1,9 @@
 import prisma from '@/lib/prisma';
-import { SessionStatus, VideoSessionStatus, UserRole } from '@prisma/client';
+import { Prisma, SessionStatus, VideoSessionStatus, UserRole } from '@prisma/client';
 import { dailyVideoProvider } from './dailyProvider';
+import { createVideoRoomProvider } from './videoRoomProvider';
+import { toVideoProviderType } from './videoProviderConfig';
+import type { VideoCallData } from './videoTypes';
 
 export interface RequestingUser {
   id: string;
@@ -8,7 +11,7 @@ export interface RequestingUser {
   fullName: string;
 }
 
-export interface JoinVideoCallResult {
+export interface JoinVideoCallResult extends VideoCallData {
   sessionId: string;
   sessionNumber: number;
   videoSessionId: string;
@@ -23,9 +26,7 @@ export interface JoinVideoCallResult {
 }
 
 /**
- * Validates access, idempotently creates/fetches/verifies a Daily video room,
- * generates a meeting token for the user, and updates session status.
- * Auto-recreates the room on Daily.co cloud if it does not exist.
+ * Prepara a sala do provedor registado para a consulta e atualiza a sessão.
  */
 export async function getOrCreateVideoSession(
   sessionId: string,
@@ -57,18 +58,19 @@ export async function getOrCreateVideoSession(
     throw new Error('Esta consulta foi cancelada.');
   }
 
-  // 3. Handle VideoSession record & Daily room creation / verification
+  const roomProvider = createVideoRoomProvider(session.videoProvider);
+
+  // Prepara ou recupera o registo da sala.
   let videoSession = session.videoSession;
   const now = new Date();
 
   if (videoSession) {
-    // Check if the room exists on Daily.co servers
-    const existingDailyRoom = await dailyVideoProvider.getRoom(videoSession.roomName);
+    const existingRoom = await roomProvider.getRoom(videoSession.roomName);
     
-    // If room does not exist on Daily.co cloud, auto-recreate it
-    if (!existingDailyRoom) {
+    if (!existingRoom) {
       console.log(`[videoSessionService] Sala ${videoSession.roomName} não encontrada no Daily.co. A recriar sala...`);
-      const newDailyRoom = await dailyVideoProvider.createRoom({
+      const newRoom = await roomProvider.createRoom({
+        consultationId: session.id,
         name: videoSession.roomName,
         enableChat: true,
         expInSeconds: 7200,
@@ -77,46 +79,53 @@ export async function getOrCreateVideoSession(
       videoSession = await prisma.videoSession.update({
         where: { id: videoSession.id },
         data: {
-          roomUrl: newDailyRoom.url,
-          roomName: newDailyRoom.name,
+          roomUrl: newRoom.url,
+          roomName: newRoom.name,
           status: VideoSessionStatus.ACTIVE,
           updatedAt: now,
         },
       });
     }
   } else {
-    // Create specific unique room name for this clinical session
     const roomName = `drmalua-session-${session.sessionNumber}-${session.id.substring(0, 8)}`;
     
-    // Create Daily room via provider
-    const dailyRoom = await dailyVideoProvider.createRoom({
+    const room = await roomProvider.createRoom({
+      consultationId: session.id,
       name: roomName,
       enableChat: true,
       expInSeconds: 7200, // 2 hours validity
     });
 
-    // Save VideoSession record in PostgreSQL
-    videoSession = await prisma.videoSession.create({
-      data: {
-        sessionId: session.id,
-        roomName: dailyRoom.name,
-        roomUrl: dailyRoom.url,
-        status: VideoSessionStatus.ACTIVE,
-        startedAt: now,
-      },
-    });
+    try {
+      videoSession = await prisma.videoSession.create({
+        data: {
+          sessionId: session.id,
+          provider: session.videoProvider,
+          roomName: room.name,
+          roomUrl: room.url,
+          status: session.videoProvider === 'DAILY' ? VideoSessionStatus.ACTIVE : VideoSessionStatus.PREPARING,
+          startedAt: session.videoProvider === 'DAILY' ? now : null,
+        },
+      });
+    } catch (error: unknown) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
+      // O outro participante pode ter criado o mesmo registo em simultâneo.
+      videoSession = await prisma.videoSession.findUnique({ where: { sessionId: session.id } });
+      if (!videoSession) throw error;
+    }
 
     // If clinical session status was CONFIRMED or REQUESTED, transition to IN_PROGRESS
-    if (session.status === SessionStatus.CONFIRMED || session.status === SessionStatus.REQUESTED) {
-      await prisma.$transaction([
-        prisma.session.update({
-          where: { id: session.id },
+    if (session.videoProvider === 'DAILY' && (session.status === SessionStatus.CONFIRMED || session.status === SessionStatus.REQUESTED)) {
+      await prisma.$transaction(async (transaction) => {
+        const updated = await transaction.session.updateMany({
+          where: { id: session.id, status: session.status },
           data: {
             status: SessionStatus.IN_PROGRESS,
             startedAt: session.startedAt || now,
           },
-        }),
-        prisma.sessionStatusHistory.create({
+        });
+        if (updated.count === 0) return;
+        await transaction.sessionStatusHistory.create({
           data: {
             sessionId: session.id,
             fromStatus: session.status,
@@ -124,9 +133,13 @@ export async function getOrCreateVideoSession(
             changedByUserId: user.id,
             reason: 'Videochamada iniciada via Daily.co',
           },
-        }),
-      ]);
+        });
+      });
     }
+  }
+
+  if (session.videoProvider !== 'DAILY') {
+    throw new Error('A emissão de credenciais para esta consulta Agora ainda não está disponível.');
   }
 
   // 4. Determine owner privilege & generate Meeting Token
@@ -139,11 +152,15 @@ export async function getOrCreateVideoSession(
     expInSeconds: 7200,
   });
 
+  if (!videoSession.roomUrl) throw new Error('A sala de vídeo não tem URL disponível.');
+
   return {
+    provider: toVideoProviderType(session.videoProvider),
     sessionId: session.id,
     sessionNumber: session.sessionNumber,
     videoSessionId: videoSession.id,
     roomName: videoSession.roomName,
+    roomIdentifier: videoSession.roomName,
     roomUrl: videoSession.roomUrl,
     token,
     isOwner,
@@ -188,8 +205,8 @@ export async function endVideoSession(
       },
     });
 
-    // Delete Daily room asynchronously
-    dailyVideoProvider.deleteRoom(session.videoSession.roomName).catch(() => {});
+    // Encerra a sala através do provedor registado.
+    createVideoRoomProvider(session.videoProvider).closeRoom(session.videoSession.roomName).catch(() => {});
   }
 
   // Only psychologist / admin updates session to COMPLETED upon explicit termination
