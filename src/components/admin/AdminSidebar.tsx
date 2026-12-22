@@ -58,6 +58,7 @@ type NavEntry =
 export default function AdminSidebar({ mobileOpen = false, onMobileClose }: AdminSidebarProps) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
+  const isPsychologist = user?.role === 'PSYCHOLOGIST';
 
   // State to track expanded accordion groups
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
@@ -82,7 +83,7 @@ export default function AdminSidebar({ mobileOpen = false, onMobileClose }: Admi
     }));
   };
 
-  const navEntries: NavEntry[] = [
+  const allNavEntries: NavEntry[] = [
     {
       type: 'single',
       label: 'Dashboard',
@@ -144,6 +145,10 @@ export default function AdminSidebar({ mobileOpen = false, onMobileClose }: Admi
       ],
     },
   ];
+  const navEntries = isPsychologist
+    ? allNavEntries.filter((entry) => entry.type === 'single'
+      && ['/admin/agenda', '/admin/sessoes', '/admin/pacientes', '/admin/atendimento-online'].includes(entry.href))
+    : allNavEntries;
 
   const isExactActive = (href: string) => {
     if (href === '/admin') return pathname === '/admin';
@@ -159,7 +164,7 @@ export default function AdminSidebar({ mobileOpen = false, onMobileClose }: Admi
       
       {/* Top Header: Brand & Doctor Persona */}
       <div className="p-5 border-b border-[#2D5A46] flex items-center justify-between">
-        <Link href="/admin" className="flex items-center gap-3 group" onClick={onMobileClose}>
+        <Link href={isPsychologist ? '/admin/atendimento-online' : '/admin'} className="flex items-center gap-3 group" onClick={onMobileClose}>
           <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white border border-white/15 group-hover:scale-105 transition-transform">
             <UserIcon className="w-5 h-5 text-emerald-200" />
           </div>

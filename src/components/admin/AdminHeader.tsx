@@ -79,7 +79,7 @@ export default function AdminHeader({ onMenuToggle }: AdminHeaderProps) {
               {user?.fullName || 'Dr. José Malua'}
             </p>
             <p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">
-              Psicólogo Clínico
+              {user?.role === 'PSYCHOLOGIST' ? 'Psicólogo Clínico' : 'Administrador Clínico'}
             </p>
           </div>
         </div>

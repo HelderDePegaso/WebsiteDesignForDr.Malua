@@ -13,7 +13,18 @@ const JWT_AUDIENCE = 'dr-malua-app';
 interface TokenPayload {
   sub: string;
   email: string;
-  role: 'ADMIN' | 'PATIENT';
+  role: 'ADMIN' | 'PSYCHOLOGIST' | 'PATIENT';
+}
+
+function canAccessClinicalArea(role: TokenPayload['role'], pathname: string): boolean {
+  if (role === 'ADMIN') return true;
+  if (role !== 'PSYCHOLOGIST') return false;
+  return [
+    '/admin/agenda',
+    '/admin/sessoes',
+    '/admin/pacientes',
+    '/admin/atendimento-online',
+  ].some((base) => pathname === base || pathname.startsWith(`${base}/`));
 }
 
 async function getSessionFromReq(req: NextRequest): Promise<TokenPayload | null> {
@@ -31,7 +42,7 @@ async function getSessionFromReq(req: NextRequest): Promise<TokenPayload | null>
     return {
       sub: payload.sub as string,
       email: payload.email as string,
-      role: payload.role as 'ADMIN' | 'PATIENT',
+      role: payload.role as TokenPayload['role'],
     };
   } catch {
     // Token expired, malformed, or invalid signature → treat as unauthenticated
@@ -52,8 +63,12 @@ export async function middleware(req: NextRequest) {
       return NextResponse.redirect(loginUrl);
     }
 
-    // Authenticated but NOT an admin (e.g. patient) → redirect to homepage
-    if (session.role !== 'ADMIN') {
+    if (session.role === 'PSYCHOLOGIST' && pathname === '/admin') {
+      return NextResponse.redirect(new URL('/admin/atendimento-online', req.url));
+    }
+
+    // Authenticated but not a clinician → redirect to homepage
+    if (!canAccessClinicalArea(session.role, pathname)) {
       return NextResponse.redirect(new URL('/?erro=acesso-negado', req.url));
     }
 
@@ -68,7 +83,7 @@ export async function middleware(req: NextRequest) {
     const hasRedirectOrLogout = req.nextUrl.searchParams.has('redirect') || req.nextUrl.searchParams.has('logout');
     if (session && !hasRedirectOrLogout) {
       return NextResponse.redirect(
-        new URL(session.role === 'ADMIN' ? '/admin' : '/', req.url)
+        new URL(session.role === 'PATIENT' ? '/' : '/admin/atendimento-online', req.url)
       );
     }
   }

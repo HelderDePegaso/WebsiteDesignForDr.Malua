@@ -3,6 +3,7 @@ import { saveDocument } from '@/lib/services/documentService';
 import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
 import prisma from '@/lib/prisma';
+import { hasClinicalAccess } from '@/lib/auth/permissions';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     const token = await getAuthCookie();
     if (!token) return NextResponse.json({ message: 'Não autorizado' }, { status: 401 });
     const payload = await verifyAuthToken(token);
-    if (!payload || payload.role !== 'ADMIN') return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
+    if (!payload || !hasClinicalAccess(payload.role)) return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
 
     const { id: sessionId } = await params;
 

@@ -11,6 +11,7 @@ export interface SessionFilterQuery {
   status?: SessionStatus;
   modality?: SessionModality | 'ALL';
   search?: string;
+  psychologistUserId?: string;
 }
 
 export interface CreateSessionInput {
@@ -38,6 +39,7 @@ export interface PublicBookingInput {
  */
 export async function getSessions(filters: SessionFilterQuery) {
   const where: Prisma.SessionWhereInput = {};
+  if (filters.psychologistUserId) where.psychologistUserId = filters.psychologistUserId;
 
   // Status filter
   if (filters.status) {
@@ -128,9 +130,9 @@ export async function getSessions(filters: SessionFilterQuery) {
 /**
  * Gets full details of a specific session including clinical notes, status history, and patient info.
  */
-export async function getSessionById(sessionId: string) {
+export async function getSessionById(sessionId: string, psychologistUserId?: string) {
   const session = await prisma.session.findUnique({
-    where: { id: sessionId },
+    where: { id: sessionId, ...(psychologistUserId ? { psychologistUserId } : {}) },
     include: {
       patient: {
         include: {
@@ -210,15 +212,19 @@ export async function updateSessionStatus(
   changedByUserId: string,
   reason?: string,
   scheduledStartAt?: Date | string | null,
-  scheduledEndAt?: Date | string | null
+  scheduledEndAt?: Date | string | null,
+  userRole?: UserRole,
 ) {
   const currentSession = await prisma.session.findUnique({
     where: { id: sessionId },
-    select: { status: true },
+    select: { status: true, psychologistUserId: true },
   });
 
   if (!currentSession) {
     throw new Error('Sessão não encontrada.');
+  }
+  if (userRole === UserRole.PSYCHOLOGIST && currentSession.psychologistUserId !== changedByUserId) {
+    throw new Error('Acesso negado a esta sessão.');
   }
 
   const fromStatus = currentSession.status;
@@ -346,7 +352,7 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
       ],
       role: UserRole.PATIENT,
     },
-    include: { patientProfile: true },
+    include: { patientProfile: true, patientRecord: true },
   });
 
   if (!patientUser) {
@@ -368,14 +374,39 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
             onboardingStatus: PatientOnboardingStatus.PENDING,
           },
         },
+        patientRecord: {
+          create: {
+            patientCode,
+            fullName,
+            email,
+            phone,
+          },
+        },
       },
-      include: { patientProfile: true },
+      include: { patientProfile: true, patientRecord: true },
+    });
+  }
+
+  if (!patientUser.patientRecord) {
+    patientUser = await prisma.user.update({
+      where: { id: patientUser.id },
+      data: {
+        patientRecord: {
+          create: {
+            patientCode: patientUser.patientProfile?.patientCode || await generateNextPatientCode(),
+            fullName: patientUser.fullName,
+            email: patientUser.email,
+            phone: patientUser.phone,
+          },
+        },
+      },
+      include: { patientProfile: true, patientRecord: true },
     });
   }
 
   // 2. Find psychologist/admin user
   const adminUser = await prisma.user.findFirst({
-    where: { role: UserRole.ADMIN },
+    where: { role: { in: [UserRole.ADMIN, UserRole.PSYCHOLOGIST] } },
     orderBy: { createdAt: 'asc' },
   });
   if (!adminUser) throw new Error('Utilizador Administrador não encontrado.');
@@ -407,10 +438,14 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
   // 5. Create Session with status REQUESTED
   const modality = input.modality || SessionModality.ONLINE;
 
+  const patientRecordId = patientUser.patientRecord?.id;
+  if (!patientRecordId) throw new Error('Ficha clínica do paciente não encontrada.');
+
   const session = await prisma.session.create({
     data: {
       videoProvider,
       patientUserId: patientUser.id,
+      patientRecordId,
       psychologistUserId: adminUser.id,
       serviceAreaId,
       modality,

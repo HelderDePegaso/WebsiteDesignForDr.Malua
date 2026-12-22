@@ -3,6 +3,7 @@ import { getSessions, SessionFilterQuery } from '@/lib/services/sessionService';
 import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
 import { SessionStatus, SessionModality } from '@prisma/client';
+import { hasClinicalAccess } from '@/lib/auth/permissions';
 
 export async function GET(req: NextRequest) {
   try {
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest) {
     }
 
     const payload = await verifyAuthToken(token);
-    if (!payload || payload.role !== 'ADMIN') {
+    if (!payload || !hasClinicalAccess(payload.role)) {
       return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
     }
 
@@ -31,6 +32,7 @@ export async function GET(req: NextRequest) {
       status: statusParam || undefined,
       modality: modalityParam || undefined,
       search,
+      ...(payload.role === 'PSYCHOLOGIST' ? { psychologistUserId: payload.sub } : {}),
     };
 
     const sessions = await getSessions(filters);

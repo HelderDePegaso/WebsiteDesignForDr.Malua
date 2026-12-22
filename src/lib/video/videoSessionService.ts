@@ -1,15 +1,24 @@
 import { createHash } from 'node:crypto';
 import prisma from '@/lib/prisma';
-import { Prisma, SessionStatus, VideoSessionStatus, UserRole } from '@prisma/client';
+import {
+  Prisma,
+  QuickCallStatus,
+  SessionStatus,
+  VideoProvider,
+  VideoSessionStatus,
+  UserRole,
+} from '@prisma/client';
 import { generateAgoraTokens } from './agoraTokenService';
 import { dailyVideoProvider } from './dailyProvider';
 import { createVideoRoomProvider } from './videoRoomProvider';
+import { getCallGrant } from './callAccessService';
 import type { AgoraConnection, DailyConnection, VideoCallMetadata } from './videoTypes';
 
 export interface RequestingUser {
   id: string;
   role: UserRole;
   fullName: string;
+  callAccessToken?: string;
 }
 
 export class VideoSessionError extends Error {
@@ -21,167 +30,101 @@ export class VideoSessionError extends Error {
 
 export type JoinVideoCallResult = VideoCallMetadata & (DailyConnection | AgoraConnection);
 
-function getAgoraUid(sessionId: string, userId: string): number {
-  const hash = createHash('sha256').update(`${sessionId}:${userId}`).digest();
+function getAgoraUid(callId: string, userId: string): number {
+  const hash = createHash('sha256').update(`${callId}:${userId}`).digest();
   return (hash.readUInt32BE(0) % 0xffffffff) + 1;
 }
 
-/**
- * Prepara a sala do provedor registado para a consulta e atualiza a sessão.
- */
-export async function getOrCreateVideoSession(
-  sessionId: string,
-  user: RequestingUser
-): Promise<JoinVideoCallResult> {
-  // 1. Fetch Session with relations
-  const session = await prisma.session.findUnique({
-    where: { id: sessionId },
-    include: {
-      patient: { select: { id: true, fullName: true, email: true } },
-      psychologist: { select: { id: true, fullName: true } },
-      videoSession: true,
-    },
-  });
-
-  if (!session) {
-    throw new VideoSessionError('Sessão clínica não encontrada.', 404);
-  }
-
-  // 2. Authorization check
-  const isPatient = session.patientUserId === user.id;
-  const isPsychologist = session.psychologistUserId === user.id || user.role === UserRole.ADMIN;
-
-  if (!isPatient && !isPsychologist) {
-    throw new VideoSessionError('Acesso negado. Não tem autorização para participar nesta videochamada.', 403);
-  }
-
-  if (session.status === SessionStatus.CANCELLED) {
-    throw new VideoSessionError('Esta consulta foi cancelada.', 400);
-  }
-
-  const roomProvider = createVideoRoomProvider(session.videoProvider);
-
-  // Prepara ou recupera o registo da sala.
-  let videoSession = session.videoSession;
-  const now = new Date();
-
-  if (videoSession && session.videoProvider === 'DAILY') {
-    const existingRoom = await roomProvider.getRoom(videoSession.roomName);
-    
-    if (!existingRoom) {
-      console.log(`[videoSessionService] Sala ${videoSession.roomName} não encontrada no Daily.co. A recriar sala...`);
-      const newRoom = await roomProvider.createRoom({
-        consultationId: session.id,
-        name: videoSession.roomName,
-        enableChat: true,
-        expInSeconds: 7200,
-      });
-
-      videoSession = await prisma.videoSession.update({
-        where: { id: videoSession.id },
-        data: {
-          roomUrl: newRoom.url,
-          roomName: newRoom.name,
-          status: VideoSessionStatus.ACTIVE,
-          updatedAt: now,
-        },
-      });
+async function prepareVideoRoom(input: {
+  callId: string;
+  roomName: string;
+  provider: VideoProvider;
+  existing: { id: string; roomName: string; roomUrl: string | null } | null;
+}) {
+  const roomProvider = createVideoRoomProvider(input.provider);
+  if (input.existing) {
+    if (input.provider !== VideoProvider.DAILY || await roomProvider.getRoom(input.existing.roomName)) {
+      return input.existing;
     }
-  } else if (!videoSession) {
-    const roomName = `drmalua-session-${session.sessionNumber}-${session.id.substring(0, 8)}`;
-    
+
     const room = await roomProvider.createRoom({
-      consultationId: session.id,
-      name: roomName,
+      consultationId: input.callId,
+      name: input.existing.roomName,
       enableChat: true,
-      expInSeconds: 7200, // 2 hours validity
-    });
-
-    try {
-      videoSession = await prisma.videoSession.create({
-        data: {
-          sessionId: session.id,
-          provider: session.videoProvider,
-          roomName: room.name,
-          roomUrl: room.url,
-          status: session.videoProvider === 'DAILY' ? VideoSessionStatus.ACTIVE : VideoSessionStatus.PREPARING,
-          startedAt: session.videoProvider === 'DAILY' ? now : null,
-        },
-      });
-    } catch (error: unknown) {
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
-      // O outro participante pode ter criado o mesmo registo em simultâneo.
-      videoSession = await prisma.videoSession.findUnique({ where: { sessionId: session.id } });
-      if (!videoSession) throw error;
-    }
-
-    // If clinical session status was CONFIRMED or REQUESTED, transition to IN_PROGRESS
-    if (session.videoProvider === 'DAILY' && (session.status === SessionStatus.CONFIRMED || session.status === SessionStatus.REQUESTED)) {
-      await prisma.$transaction(async (transaction) => {
-        const updated = await transaction.session.updateMany({
-          where: { id: session.id, status: session.status },
-          data: {
-            status: SessionStatus.IN_PROGRESS,
-            startedAt: session.startedAt || now,
-          },
-        });
-        if (updated.count === 0) return;
-        await transaction.sessionStatusHistory.create({
-          data: {
-            sessionId: session.id,
-            fromStatus: session.status,
-            toStatus: SessionStatus.IN_PROGRESS,
-            changedByUserId: user.id,
-            reason: 'Videochamada iniciada via Daily.co',
-          },
-        });
-      });
-    }
-  }
-
-  const isOwner = isPsychologist;
-  const metadata: VideoCallMetadata = {
-    sessionId: session.id,
-    sessionNumber: session.sessionNumber,
-    videoSessionId: videoSession.id,
-    roomName: videoSession.roomName,
-    roomIdentifier: videoSession.roomName,
-    isOwner,
-    patientName: session.patient.fullName,
-    psychologistName: session.psychologist.fullName,
-    sessionStatus: session.status,
-    scheduledStartAt: session.scheduledStartAt ? session.scheduledStartAt.toISOString() : null,
-  };
-
-  if (session.videoProvider === 'DAILY') {
-    if (!videoSession.roomUrl) {
-      throw new VideoSessionError('A sala de vídeo não tem URL disponível.', 500);
-    }
-
-    const token = await dailyVideoProvider.createAccessToken({
-      roomName: videoSession.roomName,
-      userId: user.id,
-      userName: user.fullName,
-      isOwner,
       expInSeconds: 7200,
     });
+    return prisma.videoSession.update({
+      where: { id: input.existing.id },
+      data: {
+        roomName: room.name,
+        roomUrl: room.url,
+        status: VideoSessionStatus.PREPARING,
+        startedAt: null,
+      },
+    });
+  }
 
+  const room = await roomProvider.createRoom({
+    consultationId: input.callId,
+    name: input.roomName,
+    enableChat: true,
+    expInSeconds: 7200,
+  });
+  try {
+    return await prisma.videoSession.create({
+      data: {
+        ...(input.callId.startsWith('quickcall:') ? { quickCallId: input.callId.slice('quickcall:'.length) } : { sessionId: input.callId }),
+        provider: input.provider,
+        roomName: room.name,
+        roomUrl: room.url,
+        status: VideoSessionStatus.PREPARING,
+      },
+    });
+  } catch (error: unknown) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') throw error;
+    const existing = input.callId.startsWith('quickcall:')
+      ? await prisma.videoSession.findUnique({ where: { quickCallId: input.callId.slice('quickcall:'.length) } })
+      : await prisma.videoSession.findUnique({ where: { sessionId: input.callId } });
+    if (!existing) throw error;
+    return existing;
+  }
+}
+
+async function issueConnection(input: {
+  provider: VideoProvider;
+  videoSession: { id: string; roomName: string; roomUrl: string | null };
+  callId: string;
+  participantId: string;
+  participantName: string;
+  isOwner: boolean;
+  metadata: VideoCallMetadata;
+}): Promise<JoinVideoCallResult> {
+  if (input.provider === VideoProvider.DAILY) {
+    if (!input.videoSession.roomUrl) {
+      throw new VideoSessionError('A sala de vídeo não tem URL disponível.', 500);
+    }
+    const token = await dailyVideoProvider.createAccessToken({
+      roomName: input.videoSession.roomName,
+      userId: input.participantId,
+      userName: input.participantName,
+      isOwner: input.isOwner,
+      expInSeconds: 7200,
+    });
     return {
-      ...metadata,
+      ...input.metadata,
       provider: 'daily',
-      roomUrl: videoSession.roomUrl,
+      roomUrl: input.videoSession.roomUrl,
       token,
     };
   }
 
   const agoraTokens = generateAgoraTokens(
-    videoSession.roomName,
-    getAgoraUid(session.id, user.id),
-    user.id,
+    input.videoSession.roomName,
+    getAgoraUid(input.callId, input.participantId),
+    input.participantId,
   );
-
   return {
-    ...metadata,
+    ...input.metadata,
     provider: 'agora',
     appId: agoraTokens.appId,
     channel: agoraTokens.channel,
@@ -194,40 +137,150 @@ export async function getOrCreateVideoSession(
   };
 }
 
-/**
- * Marks the clinical session as started after an Agora participant joins successfully.
- */
-export async function markVideoSessionStarted(
+function participantIdentity(user: RequestingUser, grant: { id: string; patientName: string } | null) {
+  const id = user.id || grant?.id;
+  if (!id) throw new VideoSessionError('Não foi possível identificar o participante autorizado.', 403);
+  return { id, name: user.id ? user.fullName : grant?.patientName || 'Paciente' };
+}
+
+export async function getOrCreateVideoSession(
   sessionId: string,
-  user: RequestingUser
-): Promise<void> {
+  user: RequestingUser,
+): Promise<JoinVideoCallResult> {
+  const session = await prisma.session.findUnique({
+    where: { id: sessionId },
+    include: {
+      patient: { select: { id: true, fullName: true, email: true } },
+      psychologist: { select: { id: true, fullName: true } },
+      patientRecord: { select: { accountUserId: true } },
+      videoSession: true,
+    },
+  });
+  if (!session) throw new VideoSessionError('Sessão clínica não encontrada.', 404);
+
+  const isPatient = session.patientUserId === user.id;
+  const isOwner = session.psychologistUserId === user.id || user.role === UserRole.ADMIN;
+  const grant = await getCallGrant(user.callAccessToken, { sessionId: session.id });
+  if (!isPatient && !isOwner && !grant) {
+    throw new VideoSessionError('Acesso negado. Não tem autorização para participar nesta videochamada.', 403);
+  }
+  if (session.status === SessionStatus.CANCELLED) {
+    throw new VideoSessionError('Esta consulta foi cancelada.', 400);
+  }
+
+  const roomName = `drmalua-session-${session.sessionNumber}-${session.id.substring(0, 8)}`;
+  const videoSession = await prepareVideoRoom({
+    callId: session.id,
+    roomName,
+    provider: session.videoProvider,
+    existing: session.videoSession,
+  });
+  const participant = participantIdentity(user, grant);
+  const metadata: VideoCallMetadata = {
+    callType: 'scheduled',
+    sessionId: session.id,
+    quickCallId: null,
+    sessionNumber: session.sessionNumber,
+    videoSessionId: videoSession.id,
+    roomName: videoSession.roomName,
+    roomIdentifier: videoSession.roomName,
+    isOwner,
+    patientName: session.patient.fullName,
+    psychologistName: session.psychologist.fullName,
+    sessionStatus: session.status,
+    scheduledStartAt: session.scheduledStartAt?.toISOString() || null,
+  };
+
+  return issueConnection({
+    provider: session.videoProvider,
+    videoSession,
+    callId: session.id,
+    participantId: participant.id,
+    participantName: participant.name,
+    isOwner,
+    metadata,
+  });
+}
+
+export async function getOrCreateQuickCallVideoSession(
+  quickCallId: string,
+  user: RequestingUser,
+): Promise<JoinVideoCallResult> {
+  const quickCall = await prisma.quickCall.findUnique({
+    where: { id: quickCallId },
+    include: {
+      createdBy: { select: { fullName: true } },
+      patientRecord: { select: { accountUserId: true, fullName: true } },
+      videoSession: true,
+    },
+  });
+  if (!quickCall) throw new VideoSessionError('Chamada rápida não encontrada.', 404);
+  if (quickCall.status === QuickCallStatus.ENDED || quickCall.status === QuickCallStatus.CANCELLED) {
+    throw new VideoSessionError('Esta chamada rápida já foi encerrada.', 400);
+  }
+
+  const isOwner = quickCall.createdByUserId === user.id || user.role === UserRole.ADMIN;
+  const isPatient = quickCall.patientRecord?.accountUserId === user.id;
+  const grant = await getCallGrant(user.callAccessToken, { quickCallId });
+  if (!isOwner && !isPatient && !grant) {
+    throw new VideoSessionError('Acesso negado a esta chamada rápida.', 403);
+  }
+
+  const videoSession = await prepareVideoRoom({
+    callId: `quickcall:${quickCall.id}`,
+    roomName: `drmalua-quickcall-${quickCall.id.substring(0, 12)}`,
+    provider: quickCall.provider,
+    existing: quickCall.videoSession,
+  });
+  const participant = participantIdentity(user, grant);
+  const metadata: VideoCallMetadata = {
+    callType: 'quick',
+    sessionId: null,
+    quickCallId: quickCall.id,
+    sessionNumber: null,
+    videoSessionId: videoSession.id,
+    roomName: videoSession.roomName,
+    roomIdentifier: videoSession.roomName,
+    isOwner,
+    patientName: quickCall.patientRecord?.fullName || quickCall.patientName || 'Paciente',
+    psychologistName: quickCall.createdBy.fullName,
+    sessionStatus: quickCall.status,
+    scheduledStartAt: null,
+  };
+
+  return issueConnection({
+    provider: quickCall.provider,
+    videoSession,
+    callId: quickCall.id,
+    participantId: participant.id,
+    participantName: participant.name,
+    isOwner,
+    metadata,
+  });
+}
+
+export async function markVideoSessionStarted(sessionId: string, user: RequestingUser): Promise<void> {
   const session = await prisma.session.findUnique({
     where: { id: sessionId },
     include: { videoSession: true },
   });
-
-  if (!session) {
-    throw new VideoSessionError('Sessão clínica não encontrada.', 404);
-  }
+  if (!session) throw new VideoSessionError('Sessão clínica não encontrada.', 404);
 
   const isPatient = session.patientUserId === user.id;
-  const isPsychologist = session.psychologistUserId === user.id || user.role === UserRole.ADMIN;
-  if (!isPatient && !isPsychologist) {
+  const isOwner = session.psychologistUserId === user.id || user.role === UserRole.ADMIN;
+  const grant = await getCallGrant(user.callAccessToken, { sessionId });
+  if (!isPatient && !isOwner && !grant) {
     throw new VideoSessionError('Acesso negado. Não tem autorização para iniciar esta videochamada.', 403);
   }
-
-  if (session.videoProvider !== 'AGORA') {
-    throw new VideoSessionError('Este endpoint de início é exclusivo para chamadas Agora.', 400);
-  }
-  if (!session.videoSession) {
-    throw new VideoSessionError('A sessão de vídeo ainda não foi preparada.', 400);
-  }
+  if (!session.videoSession) throw new VideoSessionError('A sessão de vídeo ainda não foi preparada.', 400);
   if (session.status === SessionStatus.CANCELLED || session.status === SessionStatus.COMPLETED) {
     throw new VideoSessionError('Esta consulta não pode ser iniciada.', 400);
   }
-  if (session.status !== SessionStatus.REQUESTED
-    && session.status !== SessionStatus.CONFIRMED
-    && session.status !== SessionStatus.IN_PROGRESS) {
+  if (
+    session.status !== SessionStatus.REQUESTED &&
+    session.status !== SessionStatus.CONFIRMED &&
+    session.status !== SessionStatus.IN_PROGRESS
+  ) {
     throw new VideoSessionError('O estado da consulta não permite iniciar a videochamada.', 400);
   }
   if (session.videoSession.status === VideoSessionStatus.ENDED) {
@@ -235,96 +288,103 @@ export async function markVideoSessionStarted(
   }
 
   const now = new Date();
-  const videoSessionId = session.videoSession.id;
-  const videoSessionStartedAt = session.videoSession.startedAt;
   await prisma.$transaction(async (transaction) => {
     if (session.status === SessionStatus.CONFIRMED || session.status === SessionStatus.REQUESTED) {
       const updated = await transaction.session.updateMany({
         where: { id: session.id, status: session.status },
-        data: {
-          status: SessionStatus.IN_PROGRESS,
-          startedAt: session.startedAt || now,
-        },
+        data: { status: SessionStatus.IN_PROGRESS, startedAt: session.startedAt || now },
       });
-
       if (updated.count > 0) {
         await transaction.sessionStatusHistory.create({
           data: {
             sessionId: session.id,
             fromStatus: session.status,
             toStatus: SessionStatus.IN_PROGRESS,
-            changedByUserId: user.id,
-            reason: 'Participante entrou no canal Agora.',
+            changedByUserId: user.id || session.patientUserId,
+            reason: `Participante entrou na sala ${session.videoProvider}.`,
           },
         });
       } else {
-        const latestSession = await transaction.session.findUnique({ where: { id: session.id } });
-        if (latestSession?.status !== SessionStatus.IN_PROGRESS) {
+        const latest = await transaction.session.findUnique({ where: { id: session.id } });
+        if (latest?.status !== SessionStatus.IN_PROGRESS) {
           throw new VideoSessionError('O estado da consulta não permite iniciar a videochamada.', 400);
         }
       }
     }
-
     const updatedVideoSession = await transaction.videoSession.updateMany({
-      where: { id: videoSessionId, status: { not: VideoSessionStatus.ENDED } },
-      data: {
-        status: VideoSessionStatus.ACTIVE,
-        startedAt: videoSessionStartedAt || now,
-      },
+      where: { id: session.videoSession!.id, status: { not: VideoSessionStatus.ENDED } },
+      data: { status: VideoSessionStatus.ACTIVE, startedAt: session.videoSession!.startedAt || now },
     });
-    if (updatedVideoSession.count === 0) {
-      throw new VideoSessionError('A videochamada já foi encerrada.', 400);
-    }
+    if (!updatedVideoSession.count) throw new VideoSessionError('A videochamada já foi encerrada.', 400);
   });
 }
 
-/**
- * Ends a video call session and updates clinical session status.
- */
+export async function markQuickCallVideoStarted(quickCallId: string, user: RequestingUser): Promise<void> {
+  const quickCall = await prisma.quickCall.findUnique({
+    where: { id: quickCallId },
+    include: { videoSession: true, patientRecord: { select: { accountUserId: true } } },
+  });
+  if (!quickCall) throw new VideoSessionError('Chamada rápida não encontrada.', 404);
+  const isOwner = quickCall.createdByUserId === user.id || user.role === UserRole.ADMIN;
+  const isPatient = quickCall.patientRecord?.accountUserId === user.id;
+  const grant = await getCallGrant(user.callAccessToken, { quickCallId });
+  if (!isOwner && !isPatient && !grant) throw new VideoSessionError('Acesso negado a esta chamada rápida.', 403);
+  if (!quickCall.videoSession) throw new VideoSessionError('A sala de vídeo ainda não foi preparada.', 400);
+  if (quickCall.status === QuickCallStatus.ENDED || quickCall.status === QuickCallStatus.CANCELLED) {
+    throw new VideoSessionError('Esta chamada rápida já foi encerrada.', 400);
+  }
+
+  const now = new Date();
+  await prisma.$transaction(async (transaction) => {
+    await transaction.quickCall.updateMany({
+      where: { id: quickCall.id, status: QuickCallStatus.WAITING },
+      data: { status: QuickCallStatus.IN_PROGRESS, startedAt: now },
+    });
+    const updated = await transaction.videoSession.updateMany({
+      where: { id: quickCall.videoSession!.id, status: { not: VideoSessionStatus.ENDED } },
+      data: { status: VideoSessionStatus.ACTIVE, startedAt: quickCall.videoSession!.startedAt || now },
+    });
+    if (!updated.count) throw new VideoSessionError('A chamada rápida já foi encerrada.', 400);
+  });
+}
+
 export async function endVideoSession(
   sessionId: string,
-  user: RequestingUser
+  user: RequestingUser,
 ): Promise<{ success: boolean; message: string }> {
   const session = await prisma.session.findUnique({
     where: { id: sessionId },
     include: { videoSession: true },
   });
-
-  if (!session) {
-    throw new VideoSessionError('Sessão não encontrada.', 404);
-  }
+  if (!session) throw new VideoSessionError('Sessão não encontrada.', 404);
 
   const isPatient = session.patientUserId === user.id;
-  const isPsychologist = session.psychologistUserId === user.id || user.role === UserRole.ADMIN;
+  const isOwner = session.psychologistUserId === user.id || user.role === UserRole.ADMIN;
+  const grant = await getCallGrant(user.callAccessToken, { sessionId });
+  if (!isPatient && !isOwner && !grant) throw new VideoSessionError('Acesso negado.', 403);
 
-  if (!isPatient && !isPsychologist) {
-    throw new VideoSessionError('Acesso negado.', 403);
-  }
+  if (!isOwner) return { success: true, message: 'Saiu da videochamada.' };
 
   const now = new Date();
-
   if (session.videoSession) {
     await prisma.videoSession.update({
       where: { id: session.videoSession.id },
-      data: {
-        status: VideoSessionStatus.ENDED,
-        endedAt: now,
-      },
+      data: { status: VideoSessionStatus.ENDED, endedAt: now },
     });
-
-    // Encerra a sala através do provedor registado.
-    createVideoRoomProvider(session.videoProvider).closeRoom(session.videoSession.roomName).catch(() => {});
+    await createVideoRoomProvider(session.videoProvider)
+      .closeRoom(session.videoSession.roomName)
+      .catch((error: unknown) => console.error('[videoSessionService] Failed to close room:', error));
   }
+  await prisma.callAccessGrant.updateMany({
+    where: { invite: { sessionId: session.id }, revokedAt: null },
+    data: { revokedAt: now },
+  });
 
-  // Only psychologist / admin updates session to COMPLETED upon explicit termination
-  if (isPsychologist && session.status !== SessionStatus.COMPLETED) {
+  if (session.status !== SessionStatus.COMPLETED) {
     await prisma.$transaction([
       prisma.session.update({
         where: { id: session.id },
-        data: {
-          status: SessionStatus.COMPLETED,
-          endedAt: now,
-        },
+        data: { status: SessionStatus.COMPLETED, endedAt: now },
       }),
       prisma.sessionStatusHistory.create({
         data: {
@@ -337,6 +397,46 @@ export async function endVideoSession(
       }),
     ]);
   }
-
   return { success: true, message: 'Videochamada encerrada com sucesso.' };
+}
+
+export async function endQuickCallVideoSession(
+  quickCallId: string,
+  user: RequestingUser,
+): Promise<{ success: boolean; message: string }> {
+  const quickCall = await prisma.quickCall.findUnique({
+    where: { id: quickCallId },
+    include: { videoSession: true, patientRecord: { select: { accountUserId: true } } },
+  });
+  if (!quickCall) throw new VideoSessionError('Chamada rápida não encontrada.', 404);
+
+  const isOwner = quickCall.createdByUserId === user.id || user.role === UserRole.ADMIN;
+  const isPatient = quickCall.patientRecord?.accountUserId === user.id;
+  const grant = await getCallGrant(user.callAccessToken, { quickCallId });
+  if (!isOwner && !isPatient && !grant) throw new VideoSessionError('Acesso negado.', 403);
+  if (!isOwner) return { success: true, message: 'Saiu da chamada.' };
+
+  const now = new Date();
+  await prisma.$transaction(async (transaction) => {
+    await transaction.quickCall.update({
+      where: { id: quickCall.id },
+      data: { status: QuickCallStatus.ENDED, endedAt: now },
+    });
+    if (quickCall.videoSession) {
+      await transaction.videoSession.update({
+        where: { id: quickCall.videoSession.id },
+        data: { status: VideoSessionStatus.ENDED, endedAt: now },
+      });
+    }
+    await transaction.callAccessGrant.updateMany({
+      where: { invite: { quickCallId }, revokedAt: null },
+      data: { revokedAt: now },
+    });
+  });
+  if (quickCall.videoSession) {
+    await createVideoRoomProvider(quickCall.provider)
+      .closeRoom(quickCall.videoSession.roomName)
+      .catch((error: unknown) => console.error('[videoSessionService] Failed to close quick-call room:', error));
+  }
+  return { success: true, message: 'Chamada encerrada.' };
 }

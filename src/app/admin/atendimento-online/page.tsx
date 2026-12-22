@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import {
   Video, Mic, MicOff, Camera, CameraOff, Lock, Play, Users,
-  Clock, ExternalLink, CheckCircle2, Loader2, WifiOff, RefreshCw, MessageSquare, PhoneOff
+  Clock, ExternalLink, CheckCircle2, Loader2, WifiOff, RefreshCw, MessageSquare, PhoneOff, Plus, Copy, X
 } from 'lucide-react';
 import { useFetch } from '@/hooks/useFetch';
 import { SessionStatus } from '@prisma/client';
@@ -31,6 +31,11 @@ interface OnlineQueueData {
   totalOnlineToday: number;
 }
 
+interface QuickCallCreated {
+  quickCall: { id: string; patientName: string | null };
+  invite: { url: string; code: string; expiresAt: string };
+}
+
 // ── Main Component ──────────────────────────────────────────────────────
 
 export default function AtendimentoOnlinePage() {
@@ -39,6 +44,14 @@ export default function AtendimentoOnlinePage() {
   const [activeCall, setActiveCall] = useState<VideoCallData | null>(null);
   const [joiningSessionId, setJoiningSessionId] = useState<string | null>(null);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [showQuickCallForm, setShowQuickCallForm] = useState(false);
+  const [quickCallName, setQuickCallName] = useState('');
+  const [quickCallPhone, setQuickCallPhone] = useState('');
+  const [quickCallCreated, setQuickCallCreated] = useState<QuickCallCreated | null>(null);
+  const [quickCallError, setQuickCallError] = useState<string | null>(null);
+  const [quickCallLoading, setQuickCallLoading] = useState(false);
+  const [processLoading, setProcessLoading] = useState(false);
+  const [processMessage, setProcessMessage] = useState<string | null>(null);
 
   const queue = data?.queue || [];
   const currentSession = queue.find((s) => s.isNow) || queue[0];
@@ -74,6 +87,67 @@ export default function AtendimentoOnlinePage() {
     }
   };
 
+  const handleCreateQuickCall = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setQuickCallLoading(true);
+    setQuickCallError(null);
+    try {
+      const response = await fetch('/api/admin/quick-calls', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patientName: quickCallName, phone: quickCallPhone }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Não foi possível criar a chamada.');
+      setQuickCallCreated(result.data);
+    } catch (error) {
+      setQuickCallError(error instanceof Error ? error.message : 'Erro ao criar chamada rápida.');
+    } finally {
+      setQuickCallLoading(false);
+    }
+  };
+
+  const handleJoinQuickCall = async () => {
+    if (!quickCallCreated) return;
+    setJoiningSessionId(quickCallCreated.quickCall.id);
+    setJoinError(null);
+    try {
+      const response = await fetch('/api/video/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ quickCallId: quickCallCreated.quickCall.id }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Não foi possível entrar na chamada.');
+      setActiveCall(result.data);
+      setShowQuickCallForm(false);
+    } catch (error) {
+      setQuickCallError(error instanceof Error ? error.message : 'Erro ao entrar na chamada.');
+    } finally {
+      setJoiningSessionId(null);
+    }
+  };
+
+  const copyText = async (value: string) => {
+    await navigator.clipboard.writeText(value);
+  };
+
+  const createQuickCallEncounter = async () => {
+    if (!quickCallCreated) return;
+    setProcessLoading(true);
+    setQuickCallError(null);
+    try {
+      const response = await fetch(`/api/admin/quick-calls/${quickCallCreated.quickCall.id}/encounter`, { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Não foi possível associar o processo clínico.');
+      setProcessMessage(`Processo clínico ${result.data.title} associado à chamada.`);
+    } catch (error) {
+      setQuickCallError(error instanceof Error ? error.message : 'Erro ao criar processo clínico.');
+    } finally {
+      setProcessLoading(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
 
@@ -90,6 +164,13 @@ export default function AtendimentoOnlinePage() {
         </div>
 
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => { setShowQuickCallForm(true); setQuickCallError(null); }}
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500"
+          >
+            <Plus className="h-4 w-4" /> Chamada rápida
+          </button>
           {data && (
             <span className="text-xs text-[var(--muted-foreground)] font-medium">
               <b className="text-[var(--foreground)]">{data.totalOnlineToday}</b> consultas online hoje
@@ -101,6 +182,56 @@ export default function AtendimentoOnlinePage() {
           </div>
         </div>
       </div>
+
+      {showQuickCallForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-lg space-y-5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h2 className="font-serif text-lg font-bold text-[var(--foreground)]">Criar chamada rápida</h2>
+              <button type="button" onClick={() => setShowQuickCallForm(false)} aria-label="Fechar" className="rounded-lg p-2 hover:bg-[var(--secondary)]"><X className="h-4 w-4" /></button>
+            </div>
+            {!quickCallCreated ? (
+              <form onSubmit={handleCreateQuickCall} className="space-y-4">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[var(--muted-foreground)]">Nome do paciente</span>
+                  <input required value={quickCallName} onChange={(event) => setQuickCallName(event.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[var(--muted-foreground)]">Telefone validado no convite</span>
+                  <input required type="tel" value={quickCallPhone} onChange={(event) => setQuickCallPhone(event.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" />
+                </label>
+                {quickCallError && <p role="alert" className="text-sm text-red-600">{quickCallError}</p>}
+                <button disabled={quickCallLoading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">
+                  {quickCallLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                  Criar convite e chamada
+                </button>
+              </form>
+            ) : (
+              <div className="space-y-4">
+                <p className="text-sm text-[var(--foreground)]">Convite de <b>{quickCallCreated.quickCall.patientName || quickCallName}</b>. O link expira em cinco minutos e deve ser partilhado separadamente do código.</p>
+                <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3">
+                  <code className="min-w-0 flex-1 truncate text-xs">{quickCallCreated.invite.url}</code>
+                  <button type="button" onClick={() => void copyText(quickCallCreated.invite.url)} aria-label="Copiar link" className="p-2 text-[var(--primary)]"><Copy className="h-4 w-4" /></button>
+                </div>
+                <div className="flex items-center justify-between rounded-lg border border-amber-500/20 bg-amber-500/10 p-3">
+                  <span className="text-xs font-semibold text-amber-800">Código para enviar separadamente</span>
+                  <code className="text-lg font-bold tracking-[0.3em] text-amber-900">{quickCallCreated.invite.code}</code>
+                </div>
+                <div className="flex gap-3">
+                  <button type="button" onClick={() => void copyText(quickCallCreated.invite.code)} className="flex-1 rounded-xl border border-[var(--border)] px-4 py-3 text-sm font-semibold">Copiar código</button>
+                  <button type="button" onClick={() => void handleJoinQuickCall()} disabled={joiningSessionId === quickCallCreated.quickCall.id} className="flex-1 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">Entrar na chamada</button>
+                </div>
+                <button type="button" onClick={() => void createQuickCallEncounter()} disabled={processLoading} className="w-full rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-3 text-sm font-semibold text-indigo-800 disabled:opacity-50">
+                  {processLoading ? 'A associar processo...' : 'Criar ou associar processo clínico'}
+                </button>
+                {processMessage && <p role="status" className="text-xs text-emerald-700">{processMessage}</p>}
+                {quickCallError && <p role="alert" className="text-sm text-red-600">{quickCallError}</p>}
+                <button type="button" onClick={() => { setQuickCallCreated(null); setProcessMessage(null); setQuickCallError(null); }} className="w-full text-xs text-[var(--muted-foreground)] underline">Criar outra chamada rápida</button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

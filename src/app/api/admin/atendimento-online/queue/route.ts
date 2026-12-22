@@ -3,13 +3,14 @@ import prisma from '@/lib/prisma';
 import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
 import { SessionModality, SessionStatus, UserRole } from '@prisma/client';
+import { hasClinicalAccess } from '@/lib/auth/permissions';
 
 export async function GET(req: NextRequest) {
   try {
     const token = await getAuthCookie();
     if (!token) return NextResponse.json({ message: 'Não autorizado' }, { status: 401 });
     const payload = await verifyAuthToken(token);
-    if (!payload || payload.role !== 'ADMIN') return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
+    if (!payload || !hasClinicalAccess(payload.role)) return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
 
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
@@ -17,6 +18,7 @@ export async function GET(req: NextRequest) {
 
     const onlineSessions = await prisma.session.findMany({
       where: {
+        ...(payload.role === UserRole.PSYCHOLOGIST ? { psychologistUserId: payload.sub } : {}),
         modality: SessionModality.ONLINE,
         scheduledStartAt: { gte: startOfToday, lte: endOfToday },
         status: {
@@ -30,8 +32,8 @@ export async function GET(req: NextRequest) {
     });
 
     // Psychologist info
-    const psychologist = await prisma.user.findFirst({
-      where: { role: UserRole.ADMIN },
+    const psychologist = await prisma.user.findUnique({
+      where: { id: payload.sub },
       include: { psychologistProfile: true },
     });
 

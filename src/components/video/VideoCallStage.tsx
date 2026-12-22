@@ -25,6 +25,7 @@ export function VideoCallStage({ data, onCallEnded }: {
       ) : data.roomUrl ? (
         <DailyStage
           sessionId={data.sessionId}
+          quickCallId={data.quickCallId}
           roomUrl={data.roomUrl}
           token={data.token}
           isOwner={data.isOwner}

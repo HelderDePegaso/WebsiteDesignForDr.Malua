@@ -1,17 +1,19 @@
-import type { SessionStatus } from '@prisma/client';
+import type { QuickCallStatus, SessionStatus } from '@prisma/client';
 
 export type VideoProviderType = 'daily' | 'agora';
 
 export interface VideoCallMetadata {
-  sessionId: string;
-  sessionNumber: number;
+  callType: 'scheduled' | 'quick';
+  sessionId: string | null;
+  quickCallId: string | null;
+  sessionNumber: number | null;
   videoSessionId: string;
   roomName: string;
   roomIdentifier: string;
   isOwner: boolean;
   patientName: string;
   psychologistName: string;
-  sessionStatus: SessionStatus;
+  sessionStatus: SessionStatus | QuickCallStatus;
   scheduledStartAt: string | null;
 }
 

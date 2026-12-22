@@ -3,6 +3,7 @@ import { getSessionById, updateSessionStatus } from '@/lib/services/sessionServi
 import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
 import { SessionStatus } from '@prisma/client';
+import { hasClinicalAccess } from '@/lib/auth/permissions';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -13,10 +14,13 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     const token = await getAuthCookie();
     if (!token) return NextResponse.json({ message: 'Não autorizado' }, { status: 401 });
     const payload = await verifyAuthToken(token);
-    if (!payload || payload.role !== 'ADMIN') return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
+    if (!payload || !hasClinicalAccess(payload.role)) return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
 
     const { id } = await params;
-    const session = await getSessionById(id);
+    const session = await getSessionById(
+      id,
+      payload.role === 'PSYCHOLOGIST' ? payload.sub : undefined,
+    );
     if (!session) return NextResponse.json({ message: 'Sessão não encontrada' }, { status: 404 });
 
     return NextResponse.json({ success: true, data: session });
@@ -31,7 +35,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     const token = await getAuthCookie();
     if (!token) return NextResponse.json({ message: 'Não autorizado' }, { status: 401 });
     const payload = await verifyAuthToken(token);
-    if (!payload || payload.role !== 'ADMIN') return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
+    if (!payload || !hasClinicalAccess(payload.role)) return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
 
     const { id } = await params;
     const body = await req.json();
@@ -53,7 +57,8 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       payload.sub,
       reason,
       scheduledStartAt,
-      scheduledEndAt
+      scheduledEndAt,
+      payload.role,
     );
     return NextResponse.json({ success: true, data: { id: updated.id, status: updated.status } });
   } catch (error: unknown) {

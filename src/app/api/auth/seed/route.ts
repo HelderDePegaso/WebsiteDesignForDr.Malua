@@ -53,6 +53,14 @@ export async function POST() {
               onboardingStatus: 'PENDING',
             },
           },
+          patientRecord: {
+            create: {
+              patientCode: 'PAT-0002',
+              fullName: 'Paciente Dev',
+              email: 'paciente@dev.com',
+              phone: '+351987654321',
+            },
+          },
         },
       });
       void patient; // suppress unused warning

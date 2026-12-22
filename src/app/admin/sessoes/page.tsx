@@ -6,6 +6,7 @@ import {
   Calendar, Video, MapPin, Search, Filter, ToggleLeft, ToggleRight,
   ChevronDown, Loader2, RefreshCw, WifiOff, SlidersHorizontal, Eye,
   Phone, Mail, MessageSquare, X,
+  Copy, Link2,
 } from 'lucide-react';
 import { useFetch, useMutation } from '@/hooks/useFetch';
 import { SessionStatus, SessionModality } from '@prisma/client';
@@ -119,7 +120,44 @@ interface SessionCardProps {
 
 function SessionCard({ session, onStatusChange, onOpenRequestedModal, updating }: SessionCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const [invite, setInvite] = useState<{ url: string; code: string } | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [encounterMessage, setEncounterMessage] = useState<string | null>(null);
+  const [encounterError, setEncounterError] = useState<string | null>(null);
+  const [encounterLoading, setEncounterLoading] = useState(false);
   const transitions = STATUS_TRANSITIONS[session.status] || [];
+
+  const createInvite = async () => {
+    setInviteLoading(true);
+    setInviteError(null);
+    try {
+      const response = await fetch(`/api/admin/sessoes/${session.id}/invite`, { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Não foi possível gerar o convite.');
+      setInvite(result.data);
+    } catch (error) {
+      setInviteError(error instanceof Error ? error.message : 'Erro ao criar convite.');
+    } finally {
+      setInviteLoading(false);
+    }
+  };
+
+  const createEncounter = async () => {
+    setEncounterLoading(true);
+    setEncounterError(null);
+    setEncounterMessage(null);
+    try {
+      const response = await fetch(`/api/admin/sessoes/${session.id}/encounter`, { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Não foi possível associar o processo clínico.');
+      setEncounterMessage(`Processo clínico associado: ${result.data.title}`);
+    } catch (error) {
+      setEncounterError(error instanceof Error ? error.message : 'Erro ao criar processo clínico.');
+    } finally {
+      setEncounterLoading(false);
+    }
+  };
 
   return (
     <div className="bg-[var(--background)] border border-[var(--border)] rounded-xl p-3 shadow-xs space-y-2.5 hover:border-[var(--primary)]/50 transition-all group">
@@ -206,6 +244,47 @@ function SessionCard({ session, onStatusChange, onOpenRequestedModal, updating }
           )}
         </div>
       ) : null}
+
+      {session.modality !== 'PRESENTIAL' && ['CONFIRMED', 'IN_PROGRESS'].includes(session.status) && (
+        <div className="space-y-2 border-t border-[var(--border)] pt-2">
+          <button
+            type="button"
+            disabled={inviteLoading}
+            onClick={() => void createInvite()}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-500/10 px-3 py-2 text-[10px] font-semibold text-indigo-700 disabled:opacity-50"
+          >
+            {inviteLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}
+            Gerar convite de acesso (5 min)
+          </button>
+          {invite && (
+            <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5">
+              <div className="flex items-center gap-2">
+                <code className="min-w-0 flex-1 truncate text-[10px]">{invite.url}</code>
+                <button type="button" onClick={() => void navigator.clipboard.writeText(invite.url)} aria-label="Copiar link"><Copy className="h-3.5 w-3.5" /></button>
+              </div>
+              <div className="flex items-center justify-between text-[10px]">
+                <span>Enviar este código separadamente</span>
+                <button type="button" onClick={() => void navigator.clipboard.writeText(invite.code)} className="font-bold tracking-widest">{invite.code}</button>
+              </div>
+            </div>
+          )}
+          {inviteError && <p role="alert" className="text-[10px] text-red-600">{inviteError}</p>}
+        </div>
+      )}
+      {session.modality !== 'PRESENTIAL' && ['CONFIRMED', 'IN_PROGRESS', 'COMPLETED'].includes(session.status) && (
+        <div className="space-y-1 border-t border-[var(--border)] pt-2">
+          <button
+            type="button"
+            disabled={encounterLoading}
+            onClick={() => void createEncounter()}
+            className="w-full rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[10px] font-semibold text-emerald-800 disabled:opacity-50"
+          >
+            {encounterLoading ? 'A associar processo...' : 'Criar/associar processo clínico'}
+          </button>
+          {encounterMessage && <p role="status" className="text-[10px] text-emerald-700">{encounterMessage}</p>}
+          {encounterError && <p role="alert" className="text-[10px] text-red-600">{encounterError}</p>}
+        </div>
+      )}
     </div>
   );
 }

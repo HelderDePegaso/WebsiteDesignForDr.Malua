@@ -125,7 +125,7 @@ export function AgoraVideoCallContainer({ data, onCallEnded }: {
         const startResponse = await fetch('/api/video/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId: data.sessionId }),
+          body: JSON.stringify({ sessionId: data.sessionId, quickCallId: data.quickCallId }),
         });
         if (!startResponse.ok) {
           throw new Error('Não foi possível registar o início da consulta.');
@@ -179,7 +179,7 @@ export function AgoraVideoCallContainer({ data, onCallEnded }: {
       const response = await fetch('/api/video/end', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: data.sessionId }),
+        body: JSON.stringify({ sessionId: data.sessionId, quickCallId: data.quickCallId }),
       });
       if (!response.ok) throw new Error('Não foi possível concluir a sessão.');
       onCallEnded();

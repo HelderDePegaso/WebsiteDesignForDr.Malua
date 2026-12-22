@@ -31,7 +31,7 @@ export default function RegisterPage() {
       return;
     }
 
-    if (!email.trim() || !isValidEmail(email)) {
+    if (email.trim() && !isValidEmail(email)) {
       setError('Por favor, introduza um endereço de e-mail válido.');
       return;
     }
@@ -56,7 +56,7 @@ export default function RegisterPage() {
     try {
       const res = await register({
         fullName: fullName.trim(),
-        email: email.trim(),
+        email: email.trim() || undefined,
         phoneNumber: phoneNumber.trim(),
         password,
         confirmPassword,
@@ -126,7 +126,7 @@ export default function RegisterPage() {
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label htmlFor="email" className="block text-xs font-semibold uppercase tracking-wider text-[var(--foreground)]">
-                Endereço de E-mail
+                Endereço de E-mail (opcional)
               </label>
               {!isEmailValid && (
                 <span className="text-[11px] text-red-500 font-medium">E-mail inválido</span>
@@ -146,7 +146,6 @@ export default function RegisterPage() {
                 className={`w-full pl-10 pr-4 py-2.5 bg-[var(--background)] border rounded-xl text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40 focus:border-[var(--primary)] transition-all disabled:opacity-50 ${
                   !isEmailValid ? 'border-red-500 focus:ring-red-500/40' : 'border-[var(--border)]'
                 }`}
-                required
               />
             </div>
           </div>

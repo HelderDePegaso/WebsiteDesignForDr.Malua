@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { ShieldCheck, Loader2 } from 'lucide-react';
+import { UserRole } from '@prisma/client';
 
 interface AdminGuardProps {
   children: React.ReactNode;
@@ -15,7 +16,8 @@ interface AdminGuardProps {
  * non-admin users before rendering any admin UI.
  */
 export default function AdminGuard({ children }: AdminGuardProps) {
-  const { isAuthenticated, isAdmin, loading } = useAuth();
+  const { isAuthenticated, user, loading } = useAuth();
+  const hasClinicalAccess = user?.role === UserRole.ADMIN || user?.role === UserRole.PSYCHOLOGIST;
   const router = useRouter();
 
   useEffect(() => {
@@ -26,13 +28,13 @@ export default function AdminGuard({ children }: AdminGuardProps) {
       return;
     }
 
-    if (!isAdmin) {
+    if (!hasClinicalAccess) {
       router.replace('/?erro=acesso-negado');
     }
-  }, [loading, isAuthenticated, isAdmin, router]);
+  }, [loading, isAuthenticated, hasClinicalAccess, router]);
 
   // While auth is being checked or redirecting, show a full-screen spinner
-  if (loading || !isAuthenticated || !isAdmin) {
+  if (loading || !isAuthenticated || !hasClinicalAccess) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[var(--background)] gap-4">
         <div className="flex items-center gap-3 text-[var(--primary)]">

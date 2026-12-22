@@ -5,6 +5,7 @@ import { SessionModality, SessionStatus, UserRole } from '@prisma/client';
 export interface AgendaQuery {
   date: string; // YYYY-MM-DD
   modality?: SessionModality | 'ALL';
+  psychologistUserId?: string;
 }
 
 export interface AgendaSlot {
@@ -37,7 +38,11 @@ export async function getAgendaByDate(query: AgendaQuery) {
 
   // 1. Fetch psychologist admin user
   const psychologist = await prisma.user.findFirst({
-    where: { role: UserRole.ADMIN },
+    where: {
+      role: { in: [UserRole.ADMIN, UserRole.PSYCHOLOGIST] },
+      ...(query.psychologistUserId ? { id: query.psychologistUserId } : {}),
+    },
+    orderBy: { role: 'asc' },
     select: { id: true },
   });
 
@@ -67,6 +72,7 @@ export async function getAgendaByDate(query: AgendaQuery) {
   // 4. Fetch sessions on targetDate
   const sessions = await prisma.session.findMany({
     where: {
+      ...(query.psychologistUserId ? { psychologistUserId: query.psychologistUserId } : {}),
       scheduledStartAt: { gte: startOfDay, lte: endOfDay },
     },
     include: {
@@ -158,15 +164,23 @@ export async function createBooking(data: {
   createdByUserId: string;
 }) {
   const videoProvider = getConfiguredVideoProvider();
-  // Fetch psychologist admin
+  // Use the clinician creating this booking, retaining admin support.
   const psychologist = await prisma.user.findFirst({
-    where: { role: UserRole.ADMIN },
+    where: {
+      id: data.createdByUserId,
+      role: { in: [UserRole.ADMIN, UserRole.PSYCHOLOGIST] },
+    },
     select: { id: true },
   });
 
   if (!psychologist) {
-    throw new Error('Psicólogo administrador não encontrado.');
+    throw new Error('Utilizador clínico não encontrado.');
   }
+  const patientRecord = await prisma.patientRecord.findUnique({
+    where: { accountUserId: data.patientUserId },
+    select: { id: true },
+  });
+  if (!patientRecord) throw new Error('Ficha clínica do paciente não encontrada.');
 
   const startD = new Date(data.scheduledStartAt);
   const endD = new Date(data.scheduledEndAt);
@@ -197,6 +211,7 @@ export async function createBooking(data: {
     data: {
       videoProvider,
       patientUserId: data.patientUserId,
+      patientRecordId: patientRecord.id,
       psychologistUserId: psychologist.id,
       serviceAreaId: data.serviceAreaId || null,
       modality: data.modality,

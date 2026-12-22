@@ -3,13 +3,14 @@ import { getPatients, createPatient } from '@/lib/services/patientService';
 import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
 import { Gender, PatientOnboardingStatus } from '@prisma/client';
+import { hasClinicalAccess } from '@/lib/auth/permissions';
 
 export async function GET(req: NextRequest) {
   try {
     const token = await getAuthCookie();
     if (!token) return NextResponse.json({ message: 'Não autorizado' }, { status: 401 });
     const payload = await verifyAuthToken(token);
-    if (!payload || payload.role !== 'ADMIN') return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
+    if (!payload || !hasClinicalAccess(payload.role)) return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
 
     const { searchParams } = req.nextUrl;
     const search = searchParams.get('search') || undefined;
@@ -30,11 +31,11 @@ export async function POST(req: NextRequest) {
     const token = await getAuthCookie();
     if (!token) return NextResponse.json({ message: 'Não autorizado' }, { status: 401 });
     const payload = await verifyAuthToken(token);
-    if (!payload || payload.role !== 'ADMIN') return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
+    if (!payload || !hasClinicalAccess(payload.role)) return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
 
     const body = await req.json();
     const {
-      fullName, email, phone, password,
+      fullName, email, phone, password, createAccount,
       birthDate, gender, address,
       emergencyContactName, emergencyContactPhone,
       onboardingStatus,
@@ -42,8 +43,9 @@ export async function POST(req: NextRequest) {
 
     // Validation
     if (!fullName?.trim()) return NextResponse.json({ message: 'O nome completo é obrigatório.' }, { status: 400 });
-    if (!email?.trim()) return NextResponse.json({ message: 'O e-mail é obrigatório.' }, { status: 400 });
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ message: 'Formato de e-mail inválido.' }, { status: 400 });
+    if (email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ message: 'Formato de e-mail inválido.' }, { status: 400 });
+    if (createAccount !== false && !email?.trim() && !phone?.trim()) return NextResponse.json({ message: 'Informe e-mail ou telefone para criar a conta.' }, { status: 400 });
+    if (!phone?.trim()) return NextResponse.json({ message: 'O telefone é obrigatório para a ficha do paciente.' }, { status: 400 });
     if (gender && !Object.values(Gender).includes(gender)) return NextResponse.json({ message: 'Género inválido.' }, { status: 400 });
 
     const patient = await createPatient({
@@ -51,6 +53,7 @@ export async function POST(req: NextRequest) {
       email,
       phone,
       password,
+      createAccount: createAccount !== false,
       birthDate,
       gender: gender as Gender | undefined,
       address,

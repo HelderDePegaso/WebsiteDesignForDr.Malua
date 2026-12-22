@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, use } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { Video, ShieldCheck, Lock, AlertCircle, ArrowLeft, Loader2, Calendar, Clock } from 'lucide-react';
 import { VideoCallStage } from '@/components/video/VideoCallStage';
 import type { VideoCallData } from '@/lib/video/videoTypes';
@@ -13,6 +14,8 @@ interface PageProps {
 export default function PatientAtendimentoOnlinePage({ params }: PageProps) {
   const resolvedParams = use(params);
   const sessionId = resolvedParams.sessionId;
+  const searchParams = useSearchParams();
+  const isQuickCall = searchParams.get('kind') === 'quick';
 
   const [videoData, setVideoData] = useState<VideoCallData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -28,7 +31,7 @@ export default function PatientAtendimentoOnlinePage({ params }: PageProps) {
         const res = await fetch('/api/video/token', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId }),
+          body: JSON.stringify(isQuickCall ? { quickCallId: sessionId } : { sessionId }),
         });
 
         const result = await res.json();
@@ -48,7 +51,7 @@ export default function PatientAtendimentoOnlinePage({ params }: PageProps) {
     if (sessionId) {
       loadVideoToken();
     }
-  }, [sessionId]);
+  }, [sessionId, isQuickCall]);
 
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)] p-4 sm:p-8">
@@ -71,7 +74,7 @@ export default function PatientAtendimentoOnlinePage({ params }: PageProps) {
               </h1>
             </div>
             <p className="text-xs text-[var(--muted-foreground)] mt-1.5 ml-11">
-              Plataforma de Videoconsulta do Dr. José Malua · Sessão #{videoData?.sessionNumber || '---'}
+              Plataforma de Videoconsulta do Dr. José Malua · {isQuickCall ? 'Chamada rápida' : `Sessão #${videoData?.sessionNumber || '---'}`}
             </p>
           </div>
 

@@ -13,7 +13,6 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
-
 // ============================================================
 // ENUMS
 // ============================================================
@@ -21,6 +20,7 @@ datasource db {
 /// System user roles
 enum UserRole {
   ADMIN
+  PSYCHOLOGIST
   PATIENT
 }
 
@@ -63,6 +63,13 @@ enum VideoSessionStatus {
   ACTIVE
   ENDED
   FAILED
+}
+
+enum QuickCallStatus {
+  WAITING
+  IN_PROGRESS
+  ENDED
+  CANCELLED
 }
 
 /// Provedor de vídeo escolhido no momento da criação da consulta.
@@ -110,22 +117,23 @@ enum EncounterStatus {
 /// All other domain-specific data lives in separate profile tables.
 /// Passwords MUST be hashed with bcrypt (saltRounds = 10).
 model User {
-  id           String     @id @default(uuid()) @db.Uuid
-  fullName     String
-  email        String?    @unique
-  phone        String?    @unique
-  passwordHash String
-  role         UserRole
-  status       UserStatus @default(ACTIVE)
+  id              String     @id @default(uuid()) @db.Uuid
+  fullName        String
+  email           String?    @unique
+  phone           String?    @unique
+  passwordHash    String
+  role            UserRole
+  status          UserStatus @default(ACTIVE)
   birthDate       DateTime?  @db.Date
   gender          Gender?
   isNewViaBooking Boolean    @default(false)
   lastLoginAt     DateTime?  @db.Timestamptz
-  createdAt    DateTime   @default(now()) @db.Timestamptz
-  updatedAt    DateTime   @updatedAt @db.Timestamptz
+  createdAt       DateTime   @default(now()) @db.Timestamptz
+  updatedAt       DateTime   @updatedAt @db.Timestamptz
 
   // ── Profiles ──────────────────────────────────────────────
   patientProfile      PatientProfile?
+  patientRecord       PatientRecord?       @relation("PatientAccount")
   psychologistProfile PsychologistProfile?
 
   // ── Sessions (multi-role) ──────────────────────────────────
@@ -138,15 +146,17 @@ model User {
   availabilityExceptions AvailabilityException[]
 
   // ── Clinical data ──────────────────────────────────────────
-  sessionNotes         SessionNote[]
-  uploadedDocuments    PatientDocument[] @relation("DocumentUploader")
-  sessionStatusChanges SessionStatusHistory[]
-  patientEncounters      Encounter[]         @relation("PatientEncounters")
-  psychologistEncounters Encounter[]         @relation("PsychologistEncounters")
-  patientEvolutions      ClinicalEvolution[] @relation("PatientEvolutions")
-  psychologistEvolutions ClinicalEvolution[] @relation("PsychologistEvolutions")
-  patientTreatmentPlans      TreatmentPlan[] @relation("PatientTreatmentPlans")
-  psychologistTreatmentPlans TreatmentPlan[] @relation("PsychologistTreatmentPlans")
+  sessionNotes               SessionNote[]
+  uploadedDocuments          PatientDocument[]      @relation("DocumentUploader")
+  sessionStatusChanges       SessionStatusHistory[]
+  patientEncounters          Encounter[]            @relation("PatientEncounters")
+  psychologistEncounters     Encounter[]            @relation("PsychologistEncounters")
+  patientEvolutions          ClinicalEvolution[]    @relation("PatientEvolutions")
+  psychologistEvolutions     ClinicalEvolution[]    @relation("PsychologistEvolutions")
+  patientTreatmentPlans      TreatmentPlan[]        @relation("PatientTreatmentPlans")
+  psychologistTreatmentPlans TreatmentPlan[]        @relation("PsychologistTreatmentPlans")
+  quickCallsCreated          QuickCall[]            @relation("QuickCallCreator")
+  callInvitesCreated         CallInvite[]           @relation("CallInviteCreator")
 
   // ── Platform ───────────────────────────────────────────────
   auditLogs     AuditLog[]
@@ -171,6 +181,32 @@ model PatientProfile {
   documents PatientDocument[] @relation("PatientDocuments")
 
   @@map("patient_profiles")
+}
+
+/// Clinical identity, independent of whether the patient can log in.
+model PatientRecord {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  patientCode           String                  @unique
+  fullName              String
+  email                 String?
+  phone                 String?                 @unique
+  birthDate             DateTime?               @db.Date
+  gender                Gender?
+  address               String?                 @db.Text
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  onboardingStatus      PatientOnboardingStatus @default(PENDING)
+  accountUserId         String?                 @unique @db.Uuid
+  createdAt             DateTime                @default(now()) @db.Timestamptz
+  updatedAt             DateTime                @updatedAt @db.Timestamptz
+
+  account    User?       @relation("PatientAccount", fields: [accountUserId], references: [id], onDelete: SetNull)
+  sessions   Session[]
+  encounters Encounter[]
+  quickCalls QuickCall[]
+
+  @@index([fullName])
+  @@map("patient_records")
 }
 
 /// Professional profile for the psychologist (Dr. José Malua).
@@ -265,6 +301,7 @@ model Session {
   id                       String          @id @default(uuid()) @db.Uuid
   sessionNumber            Int             @unique @default(autoincrement())
   patientUserId            String          @db.Uuid
+  patientRecordId          String?         @db.Uuid
   psychologistUserId       String          @db.Uuid
   serviceAreaId            String?         @db.Uuid
   modality                 SessionModality
@@ -284,11 +321,12 @@ model Session {
   updatedAt                DateTime        @updatedAt @db.Timestamptz
 
   // ── Relations ─────────────────────────────────────────────
-  patient      User         @relation("PatientSessions", fields: [patientUserId], references: [id])
-  psychologist User         @relation("PsychologistSessions", fields: [psychologistUserId], references: [id])
-  serviceArea  ServiceArea? @relation(fields: [serviceAreaId], references: [id])
-  createdBy    User         @relation("CreatedBySessions", fields: [createdByUserId], references: [id])
-  encounter    Encounter?   @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+  patient       User           @relation("PatientSessions", fields: [patientUserId], references: [id])
+  patientRecord PatientRecord? @relation(fields: [patientRecordId], references: [id], onDelete: SetNull)
+  encounter     Encounter?     @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+  psychologist  User           @relation("PsychologistSessions", fields: [psychologistUserId], references: [id])
+  serviceArea   ServiceArea?   @relation(fields: [serviceAreaId], references: [id])
+  createdBy     User           @relation("CreatedBySessions", fields: [createdByUserId], references: [id])
 
   /// Self-referential: links rescheduled session to the original
   rescheduledFromSession Session?  @relation("RescheduledFrom", fields: [rescheduledFromSessionId], references: [id])
@@ -299,8 +337,11 @@ model Session {
   documents     PatientDocument[]
   evolutions    ClinicalEvolution[]
   videoSession  VideoSession?
+  callInvites   CallInvite[]
 
   @@index([patientUserId])
+  @@index([patientRecordId])
+  @@index([encounterId])
   @@index([psychologistUserId])
   @@index([psychologistUserId, scheduledStartAt])
   @@index([status])
@@ -309,31 +350,97 @@ model Session {
 
 /// Live video call session associated with a clinical Session
 model VideoSession {
-  id        String             @id @default(uuid()) @db.Uuid
-  sessionId String             @unique @db.Uuid
-  provider  String             @default("DAILY")
-  roomName  String             @unique
-  roomUrl   String?
-  status    VideoSessionStatus @default(PREPARING)
-  startedAt DateTime?          @db.Timestamptz
-  endedAt   DateTime?          @db.Timestamptz
-  createdAt DateTime           @default(now()) @db.Timestamptz
-  updatedAt DateTime           @updatedAt @db.Timestamptz
+  id          String             @id @default(uuid()) @db.Uuid
+  sessionId   String?            @unique @db.Uuid
+  quickCallId String?            @unique @db.Uuid
+  provider    String             @default("DAILY")
+  roomName    String             @unique
+  roomUrl     String?
+  status      VideoSessionStatus @default(PREPARING)
+  startedAt   DateTime?          @db.Timestamptz
+  endedAt     DateTime?          @db.Timestamptz
+  createdAt   DateTime           @default(now()) @db.Timestamptz
+  updatedAt   DateTime           @updatedAt @db.Timestamptz
 
-  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session   Session?   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  quickCall QuickCall? @relation(fields: [quickCallId], references: [id], onDelete: Cascade)
 
   @@map("video_sessions")
 }
 
+model QuickCall {
+  id              String          @id @default(uuid()) @db.Uuid
+  createdByUserId String          @db.Uuid
+  patientRecordId String?         @db.Uuid
+  encounterId     String?         @db.Uuid
+  expectedPhone   String
+  patientName     String?
+  provider        VideoProvider
+  status          QuickCallStatus @default(WAITING)
+  startedAt       DateTime?       @db.Timestamptz
+  endedAt         DateTime?       @db.Timestamptz
+  createdAt       DateTime        @default(now()) @db.Timestamptz
+  updatedAt       DateTime        @updatedAt @db.Timestamptz
+
+  createdBy     User           @relation("QuickCallCreator", fields: [createdByUserId], references: [id])
+  patientRecord PatientRecord? @relation(fields: [patientRecordId], references: [id], onDelete: SetNull)
+  encounter     Encounter?     @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+  videoSession  VideoSession?
+  invitations   CallInvite[]
+
+  @@index([status, createdAt])
+  @@index([patientRecordId])
+  @@map("quick_calls")
+}
+
+model CallInvite {
+  id              String    @id @default(uuid()) @db.Uuid
+  tokenHash       String    @unique
+  codeHash        String
+  expectedPhone   String
+  requiresAccount Boolean   @default(false)
+  sessionId       String?   @db.Uuid
+  quickCallId     String?   @db.Uuid
+  createdByUserId String    @db.Uuid
+  failedAttempts  Int       @default(0)
+  expiresAt       DateTime  @db.Timestamptz
+  consumedAt      DateTime? @db.Timestamptz
+  revokedAt       DateTime? @db.Timestamptz
+  createdAt       DateTime  @default(now()) @db.Timestamptz
+
+  session   Session?          @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  quickCall QuickCall?        @relation(fields: [quickCallId], references: [id], onDelete: Cascade)
+  createdBy User              @relation("CallInviteCreator", fields: [createdByUserId], references: [id])
+  grants    CallAccessGrant[]
+
+  @@index([sessionId, expiresAt])
+  @@index([quickCallId, expiresAt])
+  @@map("call_invites")
+}
+
+model CallAccessGrant {
+  id        String    @id @default(uuid()) @db.Uuid
+  inviteId  String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz
+  revokedAt DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+
+  invite CallInvite @relation(fields: [inviteId], references: [id], onDelete: Cascade)
+
+  @@index([inviteId, expiresAt])
+  @@map("call_access_grants")
+}
+
 /// Full audit trail of every status transition for a session.
 model SessionStatusHistory {
-  id              String        @id @default(uuid()) @db.Uuid
-  sessionId       String        @db.Uuid
+  id              String         @id @default(uuid()) @db.Uuid
+  sessionId       String         @db.Uuid
   fromStatus      SessionStatus? // null on initial REQUESTED creation
   toStatus        SessionStatus
-  changedByUserId String        @db.Uuid
-  reason          String?       @db.Text
-  changedAt       DateTime      @default(now()) @db.Timestamptz
+  changedByUserId String         @db.Uuid
+  reason          String?        @db.Text
+  changedAt       DateTime       @default(now()) @db.Timestamptz
 
   session   Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   changedBy User    @relation(fields: [changedByUserId], references: [id])
@@ -372,8 +479,8 @@ model PatientDocument {
   createdAt        DateTime @default(now()) @db.Timestamptz
 
   patientProfile PatientProfile @relation("PatientDocuments", fields: [patientUserId], references: [userId])
-  session        Session?        @relation(fields: [sessionId], references: [id])
-  uploadedBy     User            @relation("DocumentUploader", fields: [uploadedByUserId], references: [id])
+  session        Session?       @relation(fields: [sessionId], references: [id])
+  uploadedBy     User           @relation("DocumentUploader", fields: [uploadedByUserId], references: [id])
 
   @@index([patientUserId])
   @@map("patient_documents")
@@ -454,7 +561,8 @@ model Article {
 /// Modeled according to identity-clinical.plantuml.
 model Encounter {
   id                 String          @id @default(uuid()) @db.Uuid
-  patientUserId      String          @db.Uuid
+  patientUserId      String?         @db.Uuid
+  patientRecordId    String?         @db.Uuid
   psychologistUserId String          @db.Uuid
   title              String
   status             EncounterStatus @default(OPEN)
@@ -466,13 +574,16 @@ model Encounter {
   createdAt          DateTime        @default(now()) @db.Timestamptz
   updatedAt          DateTime        @updatedAt @db.Timestamptz
 
-  patient      User                @relation("PatientEncounters", fields: [patientUserId], references: [id], onDelete: Cascade)
-  psychologist User                @relation("PsychologistEncounters", fields: [psychologistUserId], references: [id], onDelete: Cascade)
+  patient        User?               @relation("PatientEncounters", fields: [patientUserId], references: [id], onDelete: Cascade)
+  patientRecord  PatientRecord?      @relation(fields: [patientRecordId], references: [id], onDelete: Cascade)
+  psychologist   User                @relation("PsychologistEncounters", fields: [psychologistUserId], references: [id], onDelete: Cascade)
   sessions       Session[]
   evolutions     ClinicalEvolution[]
   treatmentPlans TreatmentPlan[]
+  quickCalls     QuickCall[]
 
   @@index([patientUserId])
+  @@index([patientRecordId])
   @@index([psychologistUserId])
   @@map("encounters")
 }
@@ -480,23 +591,23 @@ model Encounter {
 /// Clinical evolution / progress note recorded over time by the psychologist
 /// starting from the patient's first session.
 model ClinicalEvolution {
-  id                 String    @id @default(uuid()) @db.Uuid
-  patientUserId      String    @db.Uuid
-  psychologistUserId String    @db.Uuid
-  encounterId        String?   @db.Uuid
-  sessionId          String?   @db.Uuid
+  id                 String   @id @default(uuid()) @db.Uuid
+  patientUserId      String   @db.Uuid
+  psychologistUserId String   @db.Uuid
+  encounterId        String?  @db.Uuid
+  sessionId          String?  @db.Uuid
   sessionNumber      Int?
   title              String
-  subjective         String?   @db.Text // Queixa / Relato do Paciente
-  objective          String?   @db.Text // Observação Comportamental & Exame Mental
-  assessment         String?   @db.Text // Avaliação & Diagnóstico / Esquemas Ativos
-  plan               String?   @db.Text // Plano Terapêutico & TPC
-  summaryNote        String    @db.Text // Resumo da Evolução
-  mentalState        String?   @db.Text // Estado de Humor / Afeto
-  wellbeingLevel     Int?      // Nível de bem-estar de 0 a 10 (0 = mal-estar extremo, 10 = bem-estar pleno)
-  evolutionDate      DateTime  @default(now()) @db.Timestamptz
-  createdAt          DateTime  @default(now()) @db.Timestamptz
-  updatedAt          DateTime  @updatedAt @db.Timestamptz
+  subjective         String?  @db.Text // Queixa / Relato do Paciente
+  objective          String?  @db.Text // Observação Comportamental & Exame Mental
+  assessment         String?  @db.Text // Avaliação & Diagnóstico / Esquemas Ativos
+  plan               String?  @db.Text // Plano Terapêutico & TPC
+  summaryNote        String   @db.Text // Resumo da Evolução
+  mentalState        String?  @db.Text // Estado de Humor / Afeto
+  wellbeingLevel     Int? // Nível de bem-estar de 0 a 10 (0 = mal-estar extremo, 10 = bem-estar pleno)
+  evolutionDate      DateTime @default(now()) @db.Timestamptz
+  createdAt          DateTime @default(now()) @db.Timestamptz
+  updatedAt          DateTime @updatedAt @db.Timestamptz
 
   patient      User       @relation("PatientEvolutions", fields: [patientUserId], references: [id], onDelete: Cascade)
   psychologist User       @relation("PsychologistEvolutions", fields: [psychologistUserId], references: [id], onDelete: Cascade)
@@ -512,19 +623,19 @@ model ClinicalEvolution {
 /// Documents the clinical approach, goals, procedures and techniques
 /// being used throughout the treatment. One active plan per encounter.
 model TreatmentPlan {
-  id                 String    @id @default(uuid()) @db.Uuid
-  patientUserId      String    @db.Uuid
-  psychologistUserId String    @db.Uuid
-  encounterId        String?   @db.Uuid
+  id                 String  @id @default(uuid()) @db.Uuid
+  patientUserId      String  @db.Uuid
+  psychologistUserId String  @db.Uuid
+  encounterId        String? @db.Uuid
 
-  approach          String?   @db.Text // Modalidade / Abordagem terapêutica principal (ex: TCC, Terapia do Esquema)
-  goals             String?   @db.Text // Objetivos terapêuticos gerais
-  procedures        String?   @db.Text // Técnicas e procedimentos específicos em uso
-  frequency         String?            // Frequência das sessões (ex: Semanal, Quinzenal)
-  estimatedDuration String?            // Duração estimada (ex: 3-6 meses)
-  medications       String?   @db.Text // Medicação associada / referência clínica
-  contraindications String?   @db.Text // Contraindicações e precauções
-  notes             String?   @db.Text // Notas e observações adicionais do clínico
+  approach          String? @db.Text // Modalidade / Abordagem terapêutica principal (ex: TCC, Terapia do Esquema)
+  goals             String? @db.Text // Objetivos terapêuticos gerais
+  procedures        String? @db.Text // Técnicas e procedimentos específicos em uso
+  frequency         String? // Frequência das sessões (ex: Semanal, Quinzenal)
+  estimatedDuration String? // Duração estimada (ex: 3-6 meses)
+  medications       String? @db.Text // Medicação associada / referência clínica
+  contraindications String? @db.Text // Contraindicações e precauções
+  notes             String? @db.Text // Notas e observações adicionais do clínico
 
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now()) @db.Timestamptz

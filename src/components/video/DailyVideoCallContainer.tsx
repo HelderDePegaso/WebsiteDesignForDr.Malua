@@ -7,7 +7,8 @@ import { CallControls } from './CallControls';
 import { DevicePermissionError } from './DevicePermissionError';
 
 interface DailyVideoCallContainerProps {
-  sessionId: string;
+  sessionId: string | null;
+  quickCallId: string | null;
   roomUrl: string;
   token: string;
   isOwner?: boolean;
@@ -18,6 +19,7 @@ interface DailyVideoCallContainerProps {
 
 export function DailyVideoCallContainer({
   sessionId,
+  quickCallId,
   roomUrl,
   token,
   isOwner = false,
@@ -89,6 +91,21 @@ export function DailyVideoCallContainer({
           setConnectionState('CONNECTED');
           setMicEnabled(frame.localAudio());
           setCameraEnabled(frame.localVideo());
+          void fetch('/api/video/start', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sessionId, quickCallId }),
+          }).then(async (response) => {
+            if (!response.ok) {
+              const result = await response.json();
+              throw new Error(result.message || 'Não foi possível registar o início da consulta.');
+            }
+          }).catch(async (error: unknown) => {
+            if (!isMounted) return;
+            setErrorMessage(error instanceof Error ? error.message : 'Não foi possível registar o início da consulta.');
+            setConnectionState('ERROR');
+            await frame.leave().catch(() => {});
+          });
         });
 
         frame.on('left-meeting', () => {
@@ -152,7 +169,7 @@ export function DailyVideoCallContainer({
         callFrameRef.current = null;
       }
     };
-  }, [roomUrl, token, onCallEnded]);
+  }, [sessionId, quickCallId, roomUrl, token, onCallEnded]);
 
   const handleToggleMic = async () => {
     if (!callFrameRef.current) return;
@@ -177,7 +194,7 @@ export function DailyVideoCallContainer({
       await fetch('/api/video/end', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId }),
+        body: JSON.stringify({ sessionId, quickCallId }),
       });
     } catch (err) {
       console.error('Erro ao sair da chamada:', err);

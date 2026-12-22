@@ -4,19 +4,24 @@ import { createBooking } from '@/lib/services/agendaService';
 import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
 import { SessionModality } from '@prisma/client';
+import { hasClinicalAccess } from '@/lib/auth/permissions';
 
 export async function GET(req: NextRequest) {
   try {
     const token = await getAuthCookie();
     if (!token) return NextResponse.json({ message: 'Não autorizado' }, { status: 401 });
     const payload = await verifyAuthToken(token);
-    if (!payload || payload.role !== 'ADMIN') return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
+    if (!payload || !hasClinicalAccess(payload.role)) return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
 
     const { searchParams } = req.nextUrl;
     const date = searchParams.get('date') || new Date().toISOString().split('T')[0];
     const modality = searchParams.get('modality') as SessionModality | 'ALL' | null;
 
-    const agenda = await getAgendaByDate({ date, modality: modality || 'ALL' });
+    const agenda = await getAgendaByDate({
+      date,
+      modality: modality || 'ALL',
+      ...(payload.role === 'PSYCHOLOGIST' ? { psychologistUserId: payload.sub } : {}),
+    });
     return NextResponse.json({ success: true, data: agenda });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Erro ao carregar agenda';
@@ -29,7 +34,7 @@ export async function POST(req: NextRequest) {
     const token = await getAuthCookie();
     if (!token) return NextResponse.json({ message: 'Não autorizado' }, { status: 401 });
     const payload = await verifyAuthToken(token);
-    if (!payload || payload.role !== 'ADMIN') return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
+    if (!payload || !hasClinicalAccess(payload.role)) return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
 
     const body = await req.json();
     const { patientUserId, serviceAreaId, modality, scheduledStartAt, scheduledEndAt } = body;

@@ -1,12 +1,15 @@
 import prisma from '@/lib/prisma';
 import { UserRole, UserStatus, Gender, PatientOnboardingStatus, Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
+import { normalizeEmail, normalizePhone } from '@/lib/auth/identifier';
 
 export interface CreatePatientInput {
   fullName: string;
-  email: string;
+  email?: string;
   phone?: string;
   password?: string;          // if empty, auto-generated
+  createAccount?: boolean;
   birthDate?: string;         // ISO date string YYYY-MM-DD
   gender?: Gender;
   address?: string;
@@ -30,12 +33,10 @@ export async function getPatients(query: PatientListQuery) {
   const limit = Math.min(50, Math.max(1, query.limit || 10));
   const skip = (page - 1) * limit;
 
-  const where: Prisma.UserWhereInput = {
-    role: UserRole.PATIENT,
-  };
+  const where: Prisma.PatientRecordWhereInput = {};
 
   if (query.status && query.status !== 'ALL') {
-    where.status = query.status as UserStatus;
+    where.account = { is: { status: query.status as UserStatus } };
   }
 
   if (query.search?.trim()) {
@@ -44,24 +45,24 @@ export async function getPatients(query: PatientListQuery) {
       { fullName: { contains: term, mode: 'insensitive' } },
       { email: { contains: term, mode: 'insensitive' } },
       { phone: { contains: term, mode: 'insensitive' } },
-      { patientProfile: { patientCode: { contains: term, mode: 'insensitive' } } },
+      { patientCode: { contains: term, mode: 'insensitive' } },
     ];
   }
 
   const [totalCount, patients] = await Promise.all([
-    prisma.user.count({ where }),
-    prisma.user.findMany({
+    prisma.patientRecord.count({ where }),
+    prisma.patientRecord.findMany({
       where,
       skip,
       take: limit,
       include: {
-        patientProfile: true,
-        patientSessions: {
+        account: { select: { id: true, status: true } },
+        sessions: {
           orderBy: { scheduledStartAt: 'desc' },
           take: 1,
         },
         _count: {
-          select: { patientSessions: true },
+          select: { sessions: true },
         },
       },
       orderBy: { createdAt: 'desc' },
@@ -70,18 +71,20 @@ export async function getPatients(query: PatientListQuery) {
 
   const items = patients.map((p) => ({
     id: p.id,
-    patientCode: p.patientProfile?.patientCode || null,
+    clinicalUserId: p.account?.id || null,
+    patientCode: p.patientCode,
     fullName: p.fullName,
     email: p.email,
     phone: p.phone,
-    status: p.status,
-    address: p.patientProfile?.address || null,
-    emergencyContactName: p.patientProfile?.emergencyContactName || null,
-    emergencyContactPhone: p.patientProfile?.emergencyContactPhone || null,
-    onboardingStatus: p.patientProfile?.onboardingStatus || null,
-    totalSessions: p._count.patientSessions,
-    lastSessionDate: p.patientSessions[0]?.scheduledStartAt ? p.patientSessions[0].scheduledStartAt.toISOString() : null,
-    lastSessionStatus: p.patientSessions[0]?.status || null,
+    status: p.account?.status || null,
+    accountLinked: Boolean(p.account),
+    address: p.address,
+    emergencyContactName: p.emergencyContactName,
+    emergencyContactPhone: p.emergencyContactPhone,
+    onboardingStatus: p.onboardingStatus,
+    totalSessions: p._count.sessions,
+    lastSessionDate: p.sessions[0]?.scheduledStartAt?.toISOString() || null,
+    lastSessionStatus: p.sessions[0]?.status || null,
     createdAt: p.createdAt.toISOString(),
   }));
 
@@ -100,20 +103,17 @@ export async function getPatients(query: PatientListQuery) {
  * Gets a patient's full clinical record including all past sessions, notes, and uploaded documents.
  */
 export async function getPatientById(patientId: string) {
-  const patient = await prisma.user.findFirst({
-    where: {
-      id: patientId,
-      role: UserRole.PATIENT,
-    },
+  const patient = await prisma.patientRecord.findUnique({
+    where: { id: patientId },
     include: {
-      patientProfile: {
+      account: {
         include: {
-          documents: {
-            orderBy: { createdAt: 'desc' },
+          patientProfile: {
+            include: { documents: { orderBy: { createdAt: 'desc' } } },
           },
         },
       },
-      patientSessions: {
+      sessions: {
         include: {
           serviceArea: true,
           notes: {
@@ -127,22 +127,25 @@ export async function getPatientById(patientId: string) {
   });
 
   if (!patient) return null;
+  const account = patient.account;
 
   return {
     id: patient.id,
-    patientCode: patient.patientProfile?.patientCode || null,
+    clinicalUserId: account?.id || null,
+    accountLinked: Boolean(account),
+    patientCode: patient.patientCode,
     fullName: patient.fullName,
     email: patient.email,
     phone: patient.phone,
-    status: patient.status,
+    status: account?.status || null,
     birthDate: patient.birthDate?.toISOString().split('T')[0] || null,
     gender: patient.gender,
-    address: patient.patientProfile?.address || null,
-    emergencyContactName: patient.patientProfile?.emergencyContactName || null,
-    emergencyContactPhone: patient.patientProfile?.emergencyContactPhone || null,
-    onboardingStatus: patient.patientProfile?.onboardingStatus || 'PENDING',
+    address: patient.address,
+    emergencyContactName: patient.emergencyContactName,
+    emergencyContactPhone: patient.emergencyContactPhone,
+    onboardingStatus: patient.onboardingStatus,
     createdAt: patient.createdAt.toISOString(),
-    sessions: patient.patientSessions.map((s) => ({
+    sessions: patient.sessions.map((s) => ({
       id: s.id,
       sessionNumber: s.sessionNumber,
       scheduledStartAt: s.scheduledStartAt ? s.scheduledStartAt.toISOString() : null,
@@ -163,7 +166,7 @@ export async function getPatientById(patientId: string) {
         createdAt: d.createdAt.toISOString(),
       })),
     })),
-    documents: (patient.patientProfile?.documents || []).map((d) => ({
+    documents: (account?.patientProfile?.documents || []).map((d) => ({
       id: d.id,
       fileName: d.fileName,
       mimeType: d.mimeType,
@@ -177,16 +180,15 @@ export async function getPatientById(patientId: string) {
  * Generates the next sequential patient code (PAT-XXXX).
  */
 export async function generateNextPatientCode(): Promise<string> {
-  const last = await prisma.patientProfile.findFirst({
+  const records = await prisma.patientRecord.findMany({
     where: { patientCode: { startsWith: 'PAT-' } },
-    orderBy: { patientCode: 'desc' },
     select: { patientCode: true },
   });
-
-  if (!last?.patientCode) return 'PAT-0001';
-
-  const num = parseInt(last.patientCode.replace('PAT-', ''), 10);
-  return `PAT-${String(num + 1).padStart(4, '0')}`;
+  const highest = records.reduce((max, record) => {
+    const match = /^PAT-(\d+)$/.exec(record.patientCode);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  return `PAT-${String(highest + 1).padStart(4, '0')}`;
 }
 
 /**
@@ -194,46 +196,137 @@ export async function generateNextPatientCode(): Promise<string> {
  * Returns the created patient public data.
  */
 export async function createPatient(input: CreatePatientInput) {
-  // Validate email uniqueness
-  const existing = await prisma.user.findUnique({ where: { email: input.email } });
-  if (existing) throw new Error(`Já existe um utilizador com o e-mail "${input.email}".`);
+  const fullName = input.fullName.trim();
+  const email = input.email?.trim() ? normalizeEmail(input.email) : null;
+  const phone = input.phone?.trim() ? normalizePhone(input.phone) : null;
+  const createAccount = input.createAccount !== false;
+  if (!fullName) throw new Error('O nome completo é obrigatório.');
+  if (!email && !phone) throw new Error('Informe um telefone para a ficha do paciente.');
+  if (createAccount && !phone) throw new Error('O telefone é obrigatório para criar uma conta de paciente.');
 
-  const patientCode = await generateNextPatientCode();
-  const rawPassword = input.password?.trim() || Math.random().toString(36).slice(-10) + 'A1!';
-  const passwordHash = await bcrypt.hash(rawPassword, 10);
-
-  const patient = await prisma.user.create({
-    data: {
-      fullName: input.fullName.trim(),
-      email: input.email.trim().toLowerCase(),
-      phone: input.phone?.trim() || null,
-      passwordHash,
-      role: UserRole.PATIENT,
-      status: UserStatus.ACTIVE,
-      gender: input.gender || null,
-      birthDate: input.birthDate ? new Date(input.birthDate) : null,
-
-      patientProfile: {
-        create: {
-          patientCode,
-          address: input.address?.trim() || null,
-          emergencyContactName: input.emergencyContactName?.trim() || null,
-          emergencyContactPhone: input.emergencyContactPhone?.trim() || null,
-          onboardingStatus: input.onboardingStatus || PatientOnboardingStatus.PENDING,
-        },
+  if (createAccount) {
+    const existing = await prisma.user.findFirst({
+      where: {
+        OR: [
+          ...(email ? [{ email }] : []),
+          ...(phone ? [{ phone }] : []),
+        ],
       },
-    },
-    include: { patientProfile: true },
+      select: { id: true },
+    });
+    if (existing) throw new Error('Já existe uma conta com este e-mail ou telefone. Associe a conta à ficha existente.');
+  }
+
+  const recordsWithPhone = phone ? await prisma.patientRecord.findMany({
+      where: { phone: { not: null } },
+      select: { id: true, phone: true, accountUserId: true },
+    }) : [];
+  const matchingRecord = recordsWithPhone.find((record) =>
+    record.phone && normalizePhone(record.phone) === phone,
+  ) || null;
+  if (matchingRecord && (!createAccount || matchingRecord.accountUserId)) {
+    throw new Error('Já existe uma ficha de paciente com este telefone.');
+  }
+  const patientCode = await generateNextPatientCode();
+  const rawPassword = input.password?.trim() || randomBytes(18).toString('base64url');
+  const passwordHash = createAccount ? await bcrypt.hash(rawPassword, 10) : null;
+
+  const patient = await prisma.$transaction(async (transaction) => {
+    let accountUserId: string | null = null;
+    if (createAccount) {
+      const user = await transaction.user.create({
+        data: {
+          fullName,
+          email,
+          phone,
+          passwordHash: passwordHash!,
+          role: UserRole.PATIENT,
+          status: UserStatus.ACTIVE,
+          gender: input.gender || null,
+          birthDate: input.birthDate ? new Date(input.birthDate) : null,
+          patientProfile: {
+            create: {
+              patientCode,
+              address: input.address?.trim() || null,
+              emergencyContactName: input.emergencyContactName?.trim() || null,
+              emergencyContactPhone: input.emergencyContactPhone?.trim() || null,
+              onboardingStatus: input.onboardingStatus || PatientOnboardingStatus.PENDING,
+            },
+          },
+        },
+        select: { id: true },
+      });
+      accountUserId = user.id;
+    }
+
+    const recordData = {
+      fullName,
+      email,
+      phone,
+      birthDate: input.birthDate ? new Date(input.birthDate) : null,
+      gender: input.gender || null,
+      address: input.address?.trim() || null,
+      emergencyContactName: input.emergencyContactName?.trim() || null,
+      emergencyContactPhone: input.emergencyContactPhone?.trim() || null,
+      onboardingStatus: input.onboardingStatus || PatientOnboardingStatus.PENDING,
+    };
+    if (matchingRecord && accountUserId) {
+      return transaction.patientRecord.update({
+        where: { id: matchingRecord.id },
+        data: { ...recordData, accountUserId },
+      });
+    }
+
+    return transaction.patientRecord.create({
+      data: {
+        id: accountUserId || undefined,
+        patientCode,
+        ...recordData,
+        accountUserId,
+      },
+    });
   });
 
   return {
     id: patient.id,
+    clinicalUserId: patient.accountUserId,
+    accountLinked: Boolean(patient.accountUserId),
     patientCode,
     fullName: patient.fullName,
     email: patient.email,
     phone: patient.phone,
-    status: patient.status,
-    temporaryPassword: !input.password?.trim() ? rawPassword : undefined,
+    status: patient.accountUserId ? UserStatus.ACTIVE : null,
+    temporaryPassword: createAccount && !input.password?.trim() ? rawPassword : undefined,
     createdAt: patient.createdAt.toISOString(),
   };
+}
+
+export async function linkPatientAccount(patientRecordId: string, userId: string) {
+  return prisma.$transaction(async (transaction) => {
+    const [record, user] = await Promise.all([
+      transaction.patientRecord.findUnique({ where: { id: patientRecordId } }),
+      transaction.user.findUnique({
+        where: { id: userId },
+        include: { patientRecord: true },
+      }),
+    ]);
+
+    if (!record) throw new Error('Ficha de paciente não encontrada.');
+    if (!user || user.role !== UserRole.PATIENT || user.status !== UserStatus.ACTIVE) {
+      throw new Error('A conta selecionada não é uma conta de paciente ativa.');
+    }
+    if (record.accountUserId) throw new Error('Esta ficha já está associada a uma conta.');
+    if (user.patientRecord && user.patientRecord.id !== record.id) {
+      throw new Error('A conta já está associada a outra ficha de paciente.');
+    }
+    if (!record.phone || !user.phone || normalizePhone(record.phone) !== normalizePhone(user.phone)) {
+      throw new Error('O telefone da conta não corresponde ao telefone desta ficha.');
+    }
+
+    return transaction.patientRecord.update({
+      where: { id: patientRecordId },
+      data: { accountUserId: userId, email: user.email },
+      select: { id: true, accountUserId: true, email: true, phone: true },
+    });
+  });
 }

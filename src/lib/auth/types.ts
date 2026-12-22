@@ -24,7 +24,7 @@ export interface PublicUser {
  */
 export interface RegisterInput {
   fullName: string;
-  email: string;
+  email?: string | null;
   phoneNumber: string; // kept as phoneNumber for form compatibility; mapped to `phone` in DB
   password: string;
   confirmPassword?: string;
