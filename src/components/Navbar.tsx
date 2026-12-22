@@ -19,7 +19,7 @@ export default function Navbar() {
   const pathname = usePathname();
   const { user, isAuthenticated, isAdmin, logout, loading } = useAuth();
 
-  if (pathname.startsWith('/admin')) {
+  if (pathname.startsWith('/admin') || pathname.startsWith('/patient')) {
     return null;
   }
 

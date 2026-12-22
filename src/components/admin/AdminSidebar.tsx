@@ -59,6 +59,8 @@ export default function AdminSidebar({ mobileOpen = false, onMobileClose }: Admi
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const isPsychologist = user?.role === 'PSYCHOLOGIST';
+  const isPatientArea = pathname.startsWith('/patient');
+  const isPatient = user?.role === 'PATIENT' || isPatientArea;
 
   // State to track expanded accordion groups
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
@@ -145,7 +147,15 @@ export default function AdminSidebar({ mobileOpen = false, onMobileClose }: Admi
       ],
     },
   ];
-  const navEntries = isPsychologist
+  const patientNavEntries: NavEntry[] = [
+    { type: 'single', label: 'Início', href: '/patient', icon: LayoutDashboard },
+    { type: 'single', label: 'As minhas sessões', href: '/patient/sessoes', icon: Calendar },
+  ];
+  const navEntries = isPatientArea
+    ? user?.role === 'PATIENT' ? patientNavEntries : []
+    : isPatient
+    ? patientNavEntries
+    : isPsychologist
     ? allNavEntries.filter((entry) => entry.type === 'single'
       && ['/admin/agenda', '/admin/sessoes', '/admin/pacientes', '/admin/atendimento-online'].includes(entry.href))
     : allNavEntries;
@@ -164,16 +174,20 @@ export default function AdminSidebar({ mobileOpen = false, onMobileClose }: Admi
       
       {/* Top Header: Brand & Doctor Persona */}
       <div className="p-5 border-b border-[#2D5A46] flex items-center justify-between">
-        <Link href={isPsychologist ? '/admin/atendimento-online' : '/admin'} className="flex items-center gap-3 group" onClick={onMobileClose}>
+        <Link
+          href={isPatient ? '/patient' : isPsychologist ? '/admin/atendimento-online' : '/admin'}
+          className="flex items-center gap-3 group"
+          onClick={onMobileClose}
+        >
           <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white border border-white/15 group-hover:scale-105 transition-transform">
             <UserIcon className="w-5 h-5 text-emerald-200" />
           </div>
           <div className="leading-tight">
             <h2 className="font-serif font-semibold text-base text-white tracking-tight">
-              Dr. José Malua
+              {isPatient ? 'Área do Paciente' : 'Dr. José Malua'}
             </h2>
             <p className="text-[10px] tracking-wider uppercase text-emerald-200/70 font-medium">
-              Psicólogo Clínico · OPP 42817
+              {isPatient ? 'Psicologia Clínica' : 'Psicólogo Clínico · OPP 42817'}
             </p>
           </div>
         </Link>
@@ -197,10 +211,10 @@ export default function AdminSidebar({ mobileOpen = false, onMobileClose }: Admi
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span>
           </span>
-          <span>Consultório Ativo</span>
+          <span>{isPatient ? 'Portal do Paciente' : 'Consultório Ativo'}</span>
         </div>
         <span className="text-[10px] text-emerald-200/60 uppercase font-mono tracking-wider">
-          {user?.fullName?.split(' ')[0] || 'Malua'}
+          {user?.fullName?.split(' ')[0] || (isPatient ? '' : 'Malua')}
         </span>
       </div>
 
@@ -293,18 +307,20 @@ export default function AdminSidebar({ mobileOpen = false, onMobileClose }: Admi
       </nav>
 
       {/* Footer / Isolated Logout Button */}
-      <div className="p-4 border-t border-[#2D5A46] bg-black/10">
-        <button
-          onClick={() => {
-            if (onMobileClose) onMobileClose();
-            logout();
-          }}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-red-500/20 hover:bg-red-500/30 text-red-200 border border-red-500/30 transition-colors cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>Terminar Sessão</span>
-        </button>
-      </div>
+      {user && (
+        <div className="p-4 border-t border-[#2D5A46] bg-black/10">
+          <button
+            onClick={() => {
+              if (onMobileClose) onMobileClose();
+              logout();
+            }}
+            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-red-500/20 hover:bg-red-500/30 text-red-200 border border-red-500/30 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Terminar Sessão</span>
+          </button>
+        </div>
+      )}
 
     </div>
   );

@@ -23,7 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <AuthProvider>
           <Navbar />
-          <main>{children}</main>
+          <div>{children}</div>
           <Footer />
         </AuthProvider>
       </body>

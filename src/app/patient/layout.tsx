@@ -1,33 +1,60 @@
+'use client';
+
+import { useState } from 'react';
+import { Menu } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { CalendarDays, LayoutDashboard, Stethoscope } from 'lucide-react';
+import AdminSidebar from '@/components/admin/AdminSidebar';
+import { useAuth } from '@/hooks/useAuth';
+
+function getPageTitle(pathname: string) {
+  if (pathname === '/patient') return 'Início';
+  if (pathname === '/patient/sessoes') return 'As minhas sessões';
+  if (pathname.startsWith('/patient/sessoes/')) return 'Detalhes da sessão';
+  return 'Área do Paciente';
+}
 
 export default function PatientLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const pathname = usePathname();
+  const { user } = useAuth();
+
   return (
-    <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <header className="border-b border-[var(--border)] bg-[var(--card)]">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <Link href="/patient" className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-700">
-              <Stethoscope className="h-5 w-5" />
-            </span>
-            <span>
-              <span className="block font-serif text-base font-bold">Área do Paciente</span>
-              <span className="block text-xs text-[var(--muted-foreground)]">Dr. José Malua</span>
-            </span>
-          </Link>
-          <nav aria-label="Navegação do paciente" className="flex items-center gap-2">
-            <Link href="/patient" className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-[var(--secondary)]">
-              <LayoutDashboard className="h-4 w-4" />
-              Início
-            </Link>
-            <Link href="/patient/sessoes" className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-[var(--secondary)]">
-              <CalendarDays className="h-4 w-4" />
-              Sessões
-            </Link>
-          </nav>
-        </div>
-      </header>
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>
+    <div className="min-h-screen flex bg-[var(--background)] text-[var(--foreground)] font-sans antialiased">
+      <AdminSidebar
+        mobileOpen={mobileOpen}
+        onMobileClose={() => setMobileOpen(false)}
+      />
+
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-[var(--border)] bg-[var(--background)]/95 px-4 shadow-xs backdrop-blur-md md:px-8">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="rounded-xl p-2 text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)] md:hidden"
+              aria-label="Abrir menu lateral"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div>
+              <p className="text-xs text-[var(--muted-foreground)]">Área do Paciente</p>
+              <h1 className="font-serif text-base font-bold md:text-lg">{getPageTitle(pathname)}</h1>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            {user?.role === 'PATIENT' ? (
+              <span className="hidden max-w-48 truncate text-sm font-medium sm:inline">{user.fullName}</span>
+            ) : (
+              <Link href="/login" className="text-sm font-semibold text-emerald-700 hover:underline">Iniciar sessão</Link>
+            )}
+          </div>
+        </header>
+
+        <main className="flex-1 overflow-y-auto p-4 md:p-8">
+          <div className="mx-auto w-full max-w-6xl">{children}</div>
+        </main>
+      </div>
     </div>
   );
 }
