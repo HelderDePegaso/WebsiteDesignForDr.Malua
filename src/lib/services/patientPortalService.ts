@@ -98,6 +98,11 @@ export async function getPatientSessions(userId: string) {
         select: { id: true, status: true, title: true, dueAt: true },
         orderBy: [{ status: 'asc' }, { dueAt: 'asc' }, { createdAt: 'desc' }],
       },
+      documents: {
+        select: { id: true, fileName: true, sizeBytes: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+      },
+      _count: { select: { notes: true } },
     },
     orderBy: [{ scheduledStartAt: 'desc' }, { requestedAt: 'desc' }],
   });
@@ -118,6 +123,13 @@ export async function getPatientSessions(userId: string) {
         status: task.status,
         dueAt: task.dueAt?.toISOString() || null,
       })),
+      documents: session.documents.map((document) => ({
+        id: document.id,
+        fileName: document.fileName,
+        sizeBytes: Number(document.sizeBytes),
+        createdAt: document.createdAt.toISOString(),
+      })),
+      noteCount: session._count.notes,
       pendingTaskCount: pendingTasks.length,
       canJoin: isSessionActiveForJoin(session),
     };
