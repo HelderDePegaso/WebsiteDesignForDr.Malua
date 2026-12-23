@@ -29,32 +29,25 @@ export async function getPatientOverview(userId: string) {
   });
   if (!user) throw new PatientPortalError('Conta de paciente não encontrada ou inativa.', 404);
 
-  const [sessions, diagnoses, treatments] = await Promise.all([
+  const [sessions, encounters, diagnoses] = await Promise.all([
     getPatientSessions(userId),
-    prisma.clinicalEvolution.findMany({
-      where: { patientUserId: userId, assessment: { not: null } },
+    prisma.encounter.findMany({
+      where: { patientUserId: userId },
       select: {
         id: true,
         title: true,
-        assessment: true,
-        sessionNumber: true,
-        evolutionDate: true,
+        status: true,
+        presentedComplaint: true,
+        openedAt: true,
+        closedAt: true,
       },
+      orderBy: { openedAt: 'desc' },
+    }),
+    prisma.clinicalEvolution.findMany({
+      where: { patientUserId: userId, assessment: { not: null } },
+      select: { id: true, title: true, assessment: true, sessionNumber: true, evolutionDate: true },
       orderBy: { evolutionDate: 'desc' },
       take: 10,
-    }),
-    prisma.treatmentPlan.findMany({
-      where: { patientUserId: userId, isActive: true },
-      select: {
-        id: true,
-        approach: true,
-        goals: true,
-        procedures: true,
-        frequency: true,
-        estimatedDuration: true,
-        updatedAt: true,
-      },
-      orderBy: { updatedAt: 'desc' },
     }),
   ]);
 
@@ -64,6 +57,14 @@ export async function getPatientOverview(userId: string) {
       patientCode: user.patientProfile?.patientCode || null,
     },
     sessions,
+    encounters: encounters.map((encounter) => ({
+      id: encounter.id,
+      title: encounter.title,
+      status: encounter.status,
+      presentedComplaint: encounter.presentedComplaint,
+      openedAt: encounter.openedAt.toISOString(),
+      closedAt: encounter.closedAt?.toISOString() || null,
+    })),
     diagnoses: diagnoses.map((diagnosis) => ({
       id: diagnosis.id,
       title: diagnosis.title,
@@ -71,10 +72,12 @@ export async function getPatientOverview(userId: string) {
       sessionNumber: diagnosis.sessionNumber,
       date: diagnosis.evolutionDate.toISOString(),
     })),
-    treatments: treatments.map((treatment) => ({
-      ...treatment,
-      updatedAt: treatment.updatedAt.toISOString(),
-    })),
+    stats: {
+      encounters: encounters.length,
+      sessions: sessions.length,
+      attendedSessions: sessions.filter((session) => session.status === SessionStatus.COMPLETED).length,
+      unattendedSessions: sessions.filter((session) => session.status === SessionStatus.NO_SHOW).length,
+    },
   };
 }
 

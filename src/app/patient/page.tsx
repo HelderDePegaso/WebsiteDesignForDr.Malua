@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, CalendarDays, CheckCircle2, Clock3, FileText, Stethoscope } from 'lucide-react';
+import { ArrowRight, CalendarDays, CheckCircle2, ClipboardList, Clock3, FileText } from 'lucide-react';
 import { useFetch } from '@/hooks/useFetch';
 
 interface PatientOverview {
   patient: { fullName: string; patientCode: string | null };
+  stats: { encounters: number; sessions: number; attendedSessions: number; unattendedSessions: number };
+  encounters: Array<{ id: string; title: string; status: string; presentedComplaint: string | null; openedAt: string; closedAt: string | null }>;
   sessions: Array<{
     id: string;
     sessionNumber: number;
@@ -15,24 +17,10 @@ interface PatientOverview {
     scheduledStartAt: string | null;
     serviceAreaName: string | null;
     pendingTaskCount: number;
+    tasks: Array<{ id: string; title: string; status: string; dueAt: string | null }>;
     canJoin: boolean;
   }>;
-  diagnoses: Array<{
-    id: string;
-    title: string;
-    assessment: string | null;
-    sessionNumber: number | null;
-    date: string;
-  }>;
-  treatments: Array<{
-    id: string;
-    approach: string | null;
-    goals: string | null;
-    procedures: string | null;
-    frequency: string | null;
-    estimatedDuration: string | null;
-    updatedAt: string;
-  }>;
+  diagnoses: Array<{ id: string; title: string; assessment: string | null; sessionNumber: number | null; date: string }>;
 }
 
 function formatDate(value: string | null) {
@@ -45,6 +33,8 @@ function formatDate(value: string | null) {
 
 export default function PatientHomePage() {
   const { data, loading, error, refetch } = useFetch<PatientOverview>('/api/patient/overview');
+  const [showAllTasks, setShowAllTasks] = useState(false);
+  const [showAllDiagnoses, setShowAllDiagnoses] = useState(false);
 
   useEffect(() => {
     const timer = setInterval(refetch, 30_000);
@@ -68,6 +58,9 @@ export default function PatientHomePage() {
     || data.sessions
       .filter((session) => session.status === 'CONFIRMED' && session.scheduledStartAt && new Date(session.scheduledStartAt) > new Date())
       .sort((a, b) => new Date(a.scheduledStartAt!).getTime() - new Date(b.scheduledStartAt!).getTime())[0];
+  const allTasks = data.sessions.flatMap((session) => session.tasks.map((task) => ({ ...task, sessionNumber: session.sessionNumber })));
+  const visibleTasks = showAllTasks ? allTasks : allTasks.slice(0, 5);
+  const visibleDiagnoses = showAllDiagnoses ? data.diagnoses : data.diagnoses.slice(0, 5);
 
   return (
     <div className="space-y-8">
@@ -91,6 +84,20 @@ export default function PatientHomePage() {
             </Link>
           </div>
         )}
+      </section>
+
+      <section aria-label="Estatísticas do acompanhamento" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          { label: 'Encounters', value: data.stats.encounters },
+          { label: 'Sessões', value: data.stats.sessions },
+          { label: 'Sessões atendidas', value: data.stats.attendedSessions },
+          { label: 'Sessões não atendidas', value: data.stats.unattendedSessions },
+        ].map((stat) => (
+          <article key={stat.label} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
+            <p className="text-sm text-[var(--muted-foreground)]">{stat.label}</p>
+            <p className="mt-1 font-serif text-2xl font-bold">{stat.value}</p>
+          </article>
+        ))}
       </section>
 
       <section className="space-y-4">
@@ -123,44 +130,82 @@ export default function PatientHomePage() {
         )}
       </section>
 
-      <div className="grid gap-8 lg:grid-cols-2">
-        <section className="space-y-4">
-          <div className="flex items-center gap-2">
-            <Stethoscope className="h-5 w-5 text-emerald-700" />
-            <h2 className="font-serif text-xl font-bold">Tratamento</h2>
-          </div>
-          {data.treatments.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-[var(--border)] p-5 text-sm text-[var(--muted-foreground)]">Ainda não foi registado um plano de tratamento.</p>
-          ) : data.treatments.map((treatment) => (
-            <article key={treatment.id} className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
-              {treatment.approach && <div><h3 className="text-xs font-semibold uppercase text-[var(--muted-foreground)]">Abordagem</h3><p className="mt-1 text-sm">{treatment.approach}</p></div>}
-              {treatment.goals && <div><h3 className="text-xs font-semibold uppercase text-[var(--muted-foreground)]">Objetivos</h3><p className="mt-1 whitespace-pre-wrap text-sm">{treatment.goals}</p></div>}
-              {treatment.procedures && <div><h3 className="text-xs font-semibold uppercase text-[var(--muted-foreground)]">Procedimentos</h3><p className="mt-1 whitespace-pre-wrap text-sm">{treatment.procedures}</p></div>}
-              {(treatment.frequency || treatment.estimatedDuration) && (
-                <p className="text-xs text-[var(--muted-foreground)]">{[treatment.frequency, treatment.estimatedDuration].filter(Boolean).join(' · ')}</p>
-              )}
-            </article>
-          ))}
-        </section>
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <FileText className="h-5 w-5 text-indigo-700" />
+          <h2 className="font-serif text-xl font-bold">Encounters</h2>
+        </div>
+        {data.encounters.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-[var(--border)] p-5 text-sm text-[var(--muted-foreground)]">Ainda não existem Encounters associados à sua conta.</p>
+        ) : data.encounters.map((encounter) => (
+          <article key={encounter.id} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold">{encounter.title}</h3>
+              <span className="text-xs text-[var(--muted-foreground)]">{encounter.status === 'OPEN' ? 'Em curso' : 'Encerrado'} · {formatDate(encounter.openedAt)}</span>
+            </div>
+            {encounter.presentedComplaint ? (
+              <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-[var(--muted-foreground)]">{encounter.presentedComplaint}</p>
+            ) : (
+              <p className="mt-3 text-sm text-[var(--muted-foreground)]">Ainda não foi registada uma queixa apresentada.</p>
+            )}
+          </article>
+        ))}
+      </section>
 
-        <section className="space-y-4">
-          <div className="flex items-center gap-2">
-            <FileText className="h-5 w-5 text-indigo-700" />
-            <h2 className="font-serif text-xl font-bold">Diagnósticos e avaliações</h2>
+      <div className="grid gap-8 lg:grid-cols-2">
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <ClipboardList className="h-5 w-5 text-amber-700" />
+          <h2 className="font-serif text-xl font-bold">Tarefas</h2>
+        </div>
+        {allTasks.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-[var(--border)] p-5 text-sm text-[var(--muted-foreground)]">Ainda não existem tarefas associadas às suas sessões.</p>
+        ) : (
+          <div className="space-y-3">
+            {visibleTasks.map((task) => (
+              <article key={task.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
+                <div>
+                  <p className="font-semibold">{task.title}</p>
+                  <p className="mt-1 text-xs text-[var(--muted-foreground)]">Sessão #{task.sessionNumber}{task.dueAt ? ` · Prazo: ${formatDate(task.dueAt)}` : ''}</p>
+                </div>
+                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${task.status === 'COMPLETED' ? 'bg-emerald-500/10 text-emerald-800' : 'bg-amber-500/10 text-amber-800'}`}>
+                  {task.status === 'COMPLETED' ? 'Concluída' : 'Pendente'}
+                </span>
+              </article>
+            ))}
           </div>
-          {data.diagnoses.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-[var(--border)] p-5 text-sm text-[var(--muted-foreground)]">Ainda não existem avaliações clínicas partilhadas.</p>
-          ) : data.diagnoses.map((diagnosis) => (
-            <article key={diagnosis.id} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="font-semibold">{diagnosis.title}</h3>
-                <span className="shrink-0 text-xs text-[var(--muted-foreground)]">{formatDate(diagnosis.date)}</span>
-              </div>
-              {diagnosis.assessment && <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-[var(--muted-foreground)]">{diagnosis.assessment}</p>}
-              {diagnosis.sessionNumber && <p className="mt-3 text-xs text-[var(--muted-foreground)]">Sessão #{diagnosis.sessionNumber}</p>}
-            </article>
-          ))}
-        </section>
+        )}
+        {allTasks.length > 5 && (
+          <button type="button" onClick={() => setShowAllTasks((show) => !show)} className="text-sm font-semibold text-emerald-700 hover:underline">
+            {showAllTasks ? 'Mostrar menos' : `Ver todas as tarefas (${allTasks.length})`}
+          </button>
+        )}
+      </section>
+
+      <section className="space-y-4">
+        <div className="flex items-center gap-2">
+          <FileText className="h-5 w-5 text-indigo-700" />
+          <h2 className="font-serif text-xl font-bold">Diagnósticos e avaliações</h2>
+        </div>
+        {data.diagnoses.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-[var(--border)] p-5 text-sm text-[var(--muted-foreground)]">Ainda não existem avaliações clínicas partilhadas.</p>
+        ) : visibleDiagnoses.map((diagnosis) => (
+          <article key={diagnosis.id} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="font-semibold">{diagnosis.title}</h3>
+              <span className="shrink-0 text-xs text-[var(--muted-foreground)]">{formatDate(diagnosis.date)}</span>
+            </div>
+            {diagnosis.assessment && <p className="mt-3 line-clamp-2 whitespace-pre-wrap text-sm leading-relaxed text-[var(--muted-foreground)]">{diagnosis.assessment}</p>}
+            {diagnosis.sessionNumber && <p className="mt-3 text-xs text-[var(--muted-foreground)]">Sessão #{diagnosis.sessionNumber}</p>}
+          </article>
+        ))}
+        {data.diagnoses.length > 5 && (
+          <button type="button" onClick={() => setShowAllDiagnoses((show) => !show)} className="text-sm font-semibold text-emerald-700 hover:underline">
+            {showAllDiagnoses ? 'Mostrar menos' : `Ver todas as avaliações (${data.diagnoses.length})`}
+          </button>
+        )}
+      </section>
+
       </div>
 
       <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
