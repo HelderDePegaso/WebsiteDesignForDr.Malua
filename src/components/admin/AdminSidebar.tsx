@@ -162,7 +162,7 @@ export default function AdminSidebar({ mobileOpen = false, onMobileClose }: Admi
     : allNavEntries;
 
   const isExactActive = (href: string) => {
-    if (href === '/admin') return pathname === '/admin';
+    if (href === '/admin' || href === '/patient') return pathname === href;
     return pathname === href || pathname.startsWith(href + '/');
   };
 
