@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import AdminSidebar from '@/components/admin/AdminSidebar';
 import { useAuth } from '@/hooks/useAuth';
+import { UserRole } from '@prisma/client';
 
 function getPageTitle(pathname: string) {
   if (pathname === '/patient') return 'Início';
@@ -43,7 +44,7 @@ export default function PatientLayout({ children }: Readonly<{ children: React.R
             </div>
           </div>
           <div className="flex items-center gap-3">
-            {user?.role === 'PATIENT' ? (
+            {user?.role === UserRole.PATIENT ? (
               <span className="hidden max-w-48 truncate text-sm font-medium sm:inline">{user.fullName}</span>
             ) : (
               <Link href="/login" className="text-sm font-semibold text-emerald-700 hover:underline">Iniciar sessão</Link>

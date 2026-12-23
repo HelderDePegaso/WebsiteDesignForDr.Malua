@@ -3,7 +3,7 @@ import { getAgendaByDate } from '@/lib/services/agendaService';
 import { createBooking } from '@/lib/services/agendaService';
 import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
-import { SessionModality } from '@prisma/client';
+import { SessionModality, UserRole } from '@prisma/client';
 import { hasClinicalAccess } from '@/lib/auth/permissions';
 
 export async function GET(req: NextRequest) {
@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
     const agenda = await getAgendaByDate({
       date,
       modality: modality || 'ALL',
-      ...(payload.role === 'PSYCHOLOGIST' ? { psychologistUserId: payload.sub } : {}),
+      ...(payload.role === UserRole.PSYCHOLOGIST ? { psychologistUserId: payload.sub } : {}),
     });
     return NextResponse.json({ success: true, data: agenda });
   } catch (error: unknown) {

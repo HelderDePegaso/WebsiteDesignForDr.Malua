@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
+import { UserRole } from '@prisma/client';
 import {
   LayoutDashboard,
   Calendar,
@@ -58,9 +59,9 @@ type NavEntry =
 export default function AdminSidebar({ mobileOpen = false, onMobileClose }: AdminSidebarProps) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
-  const isPsychologist = user?.role === 'PSYCHOLOGIST';
+  const isPsychologist = user?.role === UserRole.PSYCHOLOGIST;
   const isPatientArea = pathname.startsWith('/patient');
-  const isPatient = user?.role === 'PATIENT' || isPatientArea;
+  const isPatient = user?.role === UserRole.PATIENT || isPatientArea;
 
   // State to track expanded accordion groups
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
@@ -152,7 +153,7 @@ export default function AdminSidebar({ mobileOpen = false, onMobileClose }: Admi
     { type: 'single', label: 'As minhas sessões', href: '/patient/sessoes', icon: Calendar },
   ];
   const navEntries = isPatientArea
-    ? user?.role === 'PATIENT' ? patientNavEntries : []
+    ? user?.role === UserRole.PATIENT ? patientNavEntries : []
     : isPatient
     ? patientNavEntries
     : isPsychologist

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { UserRole } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
@@ -8,7 +9,7 @@ export async function GET() {
     const token = await getAuthCookie();
     if (!token) return NextResponse.json({ message: 'Não autorizado' }, { status: 401 });
     const payload = await verifyAuthToken(token);
-    if (!payload || payload.role !== 'ADMIN') return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
+    if (!payload || payload.role !== UserRole.ADMIN) return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
 
     const notifications = await prisma.notification.findMany({
       where: { userId: payload.sub },
@@ -28,7 +29,7 @@ export async function PATCH(req: NextRequest) {
     const token = await getAuthCookie();
     if (!token) return NextResponse.json({ message: 'Não autorizado' }, { status: 401 });
     const payload = await verifyAuthToken(token);
-    if (!payload || payload.role !== 'ADMIN') return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
+    if (!payload || payload.role !== UserRole.ADMIN) return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
 
     const body = await req.json();
     const { notificationId, markAllRead } = body;

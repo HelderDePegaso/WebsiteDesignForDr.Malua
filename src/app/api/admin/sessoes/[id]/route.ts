@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessionById, updateSessionStatus } from '@/lib/services/sessionService';
 import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
-import { SessionStatus } from '@prisma/client';
+import { SessionStatus, UserRole } from '@prisma/client';
 import { hasClinicalAccess } from '@/lib/auth/permissions';
 
 interface RouteParams {
@@ -19,7 +19,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     const { id } = await params;
     const session = await getSessionById(
       id,
-      payload.role === 'PSYCHOLOGIST' ? payload.sub : undefined,
+      payload.role === UserRole.PSYCHOLOGIST ? payload.sub : undefined,
     );
     if (!session) return NextResponse.json({ message: 'Sessão não encontrada' }, { status: 404 });
 

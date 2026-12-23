@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSessions, SessionFilterQuery } from '@/lib/services/sessionService';
 import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
-import { SessionStatus, SessionModality } from '@prisma/client';
+import { SessionStatus, SessionModality, UserRole } from '@prisma/client';
 import { hasClinicalAccess } from '@/lib/auth/permissions';
 
 export async function GET(req: NextRequest) {
@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
       status: statusParam || undefined,
       modality: modalityParam || undefined,
       search,
-      ...(payload.role === 'PSYCHOLOGIST' ? { psychologistUserId: payload.sub } : {}),
+      ...(payload.role === UserRole.PSYCHOLOGIST ? { psychologistUserId: payload.sub } : {}),
     };
 
     const sessions = await getSessions(filters);

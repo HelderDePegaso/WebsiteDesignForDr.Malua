@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { UserRole } from '@prisma/client';
 import { getDashboardStats } from '@/lib/services/dashboardService';
 import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
@@ -11,7 +12,7 @@ export async function GET(req: NextRequest) {
     }
 
     const payload = await verifyAuthToken(token);
-    if (!payload || payload.role !== 'ADMIN') {
+    if (!payload || payload.role !== UserRole.ADMIN) {
       return NextResponse.json({ message: 'Acesso negado' }, { status: 403 });
     }
 

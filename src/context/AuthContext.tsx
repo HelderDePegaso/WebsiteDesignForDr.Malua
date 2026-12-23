@@ -2,6 +2,7 @@
 
 import React, { createContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
+import { UserRole } from '@prisma/client';
 import { PublicUser, RegisterInput } from '@/lib/auth/types';
 
 interface AuthContextType {
@@ -65,14 +66,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       const allowedRedirect = redirectTo?.startsWith('/')
         && !redirectTo.startsWith('//')
-        && (data.user.role === 'PATIENT'
+        && (data.user.role === UserRole.PATIENT
           ? redirectTo.startsWith('/patient/') || redirectTo.startsWith('/convite/')
           : redirectTo.startsWith('/admin/'));
       const destination = redirectTo && allowedRedirect
         ? redirectTo
-        : data.user.role === 'PATIENT'
+        : data.user.role === UserRole.PATIENT
           ? '/patient'
-          : data.user.role === 'PSYCHOLOGIST'
+          : data.user.role === UserRole.PSYCHOLOGIST
             ? '/admin/atendimento-online'
             : '/admin';
       router.push(destination);
@@ -122,7 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const isAuthenticated = !!user;
-  const isAdmin = user?.role === 'ADMIN';
+  const isAdmin = user?.role === UserRole.ADMIN;
 
   return (
     <AuthContext.Provider

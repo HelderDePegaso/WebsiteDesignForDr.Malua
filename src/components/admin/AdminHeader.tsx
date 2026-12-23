@@ -3,6 +3,7 @@
 import React from 'react';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
+import { UserRole } from '@prisma/client';
 import { Menu, Bell, ShieldCheck, User } from 'lucide-react';
 
 interface AdminHeaderProps {
@@ -79,7 +80,7 @@ export default function AdminHeader({ onMenuToggle }: AdminHeaderProps) {
               {user?.fullName || 'Dr. José Malua'}
             </p>
             <p className="text-[10px] text-[var(--muted-foreground)] mt-0.5">
-              {user?.role === 'PSYCHOLOGIST' ? 'Psicólogo Clínico' : 'Administrador Clínico'}
+              {user?.role === UserRole.PSYCHOLOGIST ? 'Psicólogo Clínico' : 'Administrador Clínico'}
             </p>
           </div>
         </div>
