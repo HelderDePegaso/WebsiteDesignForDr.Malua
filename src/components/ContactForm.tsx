@@ -189,11 +189,13 @@ export default function ContactForm() {
           </label>
           <input
             type="tel"
+            inputMode="numeric"
+            pattern="[0-9]{7,15}"
             required
             value={data.telefone}
             onChange={(e) => setData({ ...data, telefone: e.target.value })}
             className={field}
-            placeholder="+244 923 000 000"
+            placeholder="244923000000 (apenas algarismos)"
           />
         </div>
       </div>

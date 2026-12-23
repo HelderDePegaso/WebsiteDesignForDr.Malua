@@ -25,7 +25,7 @@ export async function POST() {
         data: {
           fullName: 'Dr. José Malua (Dev)',
           email: 'admin@dev.com',
-          phone: '+351912345678',
+          phone: '351912345678',
           passwordHash: devPasswordHash,
           role: UserRole.ADMIN,
           status: UserStatus.ACTIVE,
@@ -43,7 +43,7 @@ export async function POST() {
         data: {
           fullName: 'Paciente Dev',
           email: 'paciente@dev.com',
-          phone: '+351987654321',
+          phone: '351987654321',
           passwordHash: devPasswordHash,
           role: UserRole.PATIENT,
           status: UserStatus.ACTIVE,
@@ -52,7 +52,7 @@ export async function POST() {
               patientCode: 'PAT-0002',
               fullName: 'Paciente Dev',
               email: 'paciente@dev.com',
-              phone: '+351987654321',
+              phone: '351987654321',
               onboardingStatus: 'PENDING',
             },
           },

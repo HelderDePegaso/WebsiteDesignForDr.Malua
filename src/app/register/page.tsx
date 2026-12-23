@@ -167,9 +167,11 @@ export default function RegisterPage() {
               <input
                 id="phoneNumber"
                 type="tel"
+                inputMode="numeric"
+                pattern="[0-9]{7,15}"
                 value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
-                placeholder="ex: +351912345678"
+                placeholder="ex: 351912345678 (apenas algarismos)"
                 disabled={loading}
                 className={`w-full pl-10 pr-4 py-2.5 bg-[var(--background)] border rounded-xl text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)]/60 focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40 focus:border-[var(--primary)] transition-all disabled:opacity-50 ${
                   !isPhoneValid ? 'border-red-500 focus:ring-red-500/40' : 'border-[var(--border)]'

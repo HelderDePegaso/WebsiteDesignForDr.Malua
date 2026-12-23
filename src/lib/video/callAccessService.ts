@@ -75,15 +75,15 @@ export async function createCallInvite(input: {
     if (quickCall.status === QuickCallStatus.ENDED || quickCall.status === QuickCallStatus.CANCELLED) {
       throw new CallAccessError('Esta chamada rápida já foi encerrada.', 409);
     }
-    expectedPhone = quickCall.expectedPhone;
+    expectedPhone = quickCall.phoneProvided ? quickCall.expectedPhone : null;
     patientName = quickCall.patientProfile?.fullName || quickCall.patientName || 'Paciente';
-    requiresAccount = quickCall.patientProfile?.user.status === 'ACTIVE';
+    // Quick-call links already require the independently shared code and the linked phone.
+    // Keep them usable by patients who do not have an active portal session.
+    requiresAccount = false;
   }
 
-  const normalizedPhone = expectedPhone ? normalizePhone(expectedPhone) : '';
-  if (!normalizedPhone) {
-    throw new CallAccessError('É necessário registar o telefone do paciente antes de gerar o convite.', 409);
-  }
+  const normalizedPhone = expectedPhone ? normalizePhone(expectedPhone) : null;
+  if (expectedPhone && !normalizedPhone) throw new CallAccessError('O telefone associado ao convite é inválido.', 409);
 
   const rawToken = randomBytes(32).toString('base64url');
   const code = String(randomInt(100000, 1000000));
@@ -129,7 +129,7 @@ export async function createCallInvite(input: {
 export async function redeemCallInvite(input: {
   token: string;
   code: string;
-  phone: string;
+  phone?: string;
   authenticatedUserId?: string;
 }) {
   const tokenHash = hash(input.token);
@@ -158,8 +158,8 @@ export async function redeemCallInvite(input: {
     throw new CallAccessError('Demasiadas tentativas. Solicite um novo convite ao profissional.', 429);
   }
 
-  const normalizedPhone = normalizePhone(input.phone);
-  const validPhone = normalizedPhone === invite.expectedPhone;
+  const normalizedPhone = normalizePhone(input.phone || '');
+  const validPhone = !invite.expectedPhone || normalizedPhone === invite.expectedPhone;
   const validCode = safeHashEquals(input.code.trim(), invite.codeHash);
   if (!validPhone || !validCode) {
     await prisma.callInvite.updateMany({
@@ -169,7 +169,9 @@ export async function redeemCallInvite(input: {
     throw new CallAccessError('O telefone ou código não corresponde ao convite.', 401);
   }
 
-  if (invite.requiresAccount) {
+  // Scheduled-session invites remain restricted to the patient's authenticated account.
+  // Quick-call invites are authenticated by their one-time token, separate code and phone.
+  if (invite.requiresAccount && invite.sessionId) {
     const expectedUserId = invite.session?.patientUserId || invite.quickCall?.patientUserId;
     if (!input.authenticatedUserId) {
       throw new CallAccessError('Inicie sessão na conta de paciente associada antes de continuar.', 401);

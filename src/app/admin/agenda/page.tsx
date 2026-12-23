@@ -23,6 +23,7 @@ interface AgendaSlot {
     patientEmail: string | null;
     modality: SessionModality;
     status: SessionStatus;
+    isAnonymous: boolean;
     serviceAreaName: string | null;
   } | null;
 }
@@ -123,6 +124,7 @@ export default function AgendaPage() {
                 patientEmail: newBooking.patientEmail,
                 modality: newBooking.modality,
                 status: newBooking.status,
+                isAnonymous: false,
                 serviceAreaName: newBooking.serviceAreaName,
               },
             };
@@ -313,7 +315,7 @@ export default function AgendaPage() {
                   <div>
                     {slot.session ? (
                       <>
-                        <h3 className="text-sm font-semibold text-[var(--foreground)]">{slot.session.patientName}</h3>
+                        <h3 className="text-sm font-semibold text-[var(--foreground)]">{slot.session.patientName} {slot.session.isAnonymous && <span className="ml-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[10px] font-bold text-violet-700">Anónimo</span>}</h3>
                         <div className="flex items-center gap-2 text-xs text-[var(--muted-foreground)] mt-0.5">
                           {slot.session.modality === 'ONLINE'
                             ? <><Video className="w-3.5 h-3.5 text-indigo-600" /> Videoconsulta</>

@@ -5,6 +5,7 @@ import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
 import { hasClinicalAccess } from '@/lib/auth/permissions';
 import { UserRole, UserStatus } from '@prisma/client';
+import { isValidPhone, normalizePhone } from '@/lib/auth/identifier';
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -23,6 +24,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     const profile = await prisma.patientProfile.findUnique({ where: { userId: id } });
     if (!profile) return NextResponse.json({ message: 'Ficha de paciente não encontrada.' }, { status: 404 });
+    const phone = profile.phone ? normalizePhone(profile.phone) : null;
+    if (phone && !isValidPhone(phone)) {
+      return NextResponse.json({ message: 'O telefone da ficha deve conter apenas algarismos.' }, { status: 400 });
+    }
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user || user.role !== UserRole.PATIENT) {
       return NextResponse.json({ message: 'A conta associada não é uma conta de paciente.' }, { status: 409 });
@@ -33,7 +38,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       data: {
         fullName: profile.fullName,
         email: profile.email,
-        phone: profile.phone,
+        phone,
         passwordHash: await bcrypt.hash(password, 10),
         status: UserStatus.ACTIVE,
       },

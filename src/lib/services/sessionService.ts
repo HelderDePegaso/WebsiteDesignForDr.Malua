@@ -4,6 +4,7 @@ import { SessionStatus, SessionModality, UserRole, UserStatus, PatientOnboarding
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { generateNextPatientCode } from './patientService';
+import { isValidPhone, normalizePhone } from '@/lib/auth/identifier';
 
 export interface SessionFilterQuery {
   todayOnly?: boolean;
@@ -112,6 +113,7 @@ export async function getSessions(filters: SessionFilterQuery) {
     patientEmail: s.patient.patientProfile?.email || s.patient.email,
     patientPhone: s.patient.patientProfile?.phone || s.patient.phone,
     patientCode: s.patient.patientProfile?.patientCode || null,
+    isAnonymous: Boolean(s.patient.patientProfile?.isAnonymous),
     serviceAreaId: s.serviceAreaId,
     serviceAreaName: s.serviceArea?.name || null,
     modality: s.modality,
@@ -169,6 +171,7 @@ export async function getSessionById(sessionId: string, psychologistUserId?: str
     patientEmail: session.patient.patientProfile?.email || session.patient.email,
     patientPhone: session.patient.patientProfile?.phone || session.patient.phone,
     patientCode: session.patient.patientProfile?.patientCode || null,
+    isAnonymous: Boolean(session.patient.patientProfile?.isAnonymous),
     emergencyContactName: session.patient.patientProfile?.emergencyContactName || null,
     emergencyContactPhone: session.patient.patientProfile?.emergencyContactPhone || null,
     serviceAreaId: session.serviceAreaId,
@@ -342,7 +345,11 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
   const videoProvider = getConfiguredVideoProvider();
   const email = input.email?.trim() ? input.email.trim().toLowerCase() : null;
   const fullName = input.fullName.trim();
-  const phone = input.phone?.trim() || null;
+  const rawPhone = input.phone?.trim() || null;
+  if (!rawPhone || !isValidPhone(rawPhone)) {
+    throw new Error('O telefone deve conter apenas algarismos.');
+  }
+  const phone = normalizePhone(rawPhone);
 
   // 1. Find or create patient user
   const matchingProfile = await prisma.patientProfile.findFirst({
@@ -378,7 +385,7 @@ export async function createPublicBookingRequest(input: PublicBookingInput) {
             patientCode,
             fullName: input.fullName,
             email: input.email || null,
-            phone: input.phone || null,
+            phone,
             onboardingStatus: PatientOnboardingStatus.PENDING,
           },
         },

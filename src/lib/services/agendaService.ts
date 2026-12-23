@@ -21,6 +21,7 @@ export interface AgendaSlot {
     patientEmail: string | null;
     modality: SessionModality;
     status: SessionStatus;
+    isAnonymous: boolean;
     serviceAreaName: string | null;
   } | null;
 }
@@ -133,11 +134,37 @@ export async function getAgendaByDate(query: AgendaQuery) {
             patientEmail: session.patient.patientProfile?.email || session.patient.email,
             modality: session.modality,
             status: session.status,
+            isAnonymous: Boolean(session.patient.patientProfile?.isAnonymous),
             serviceAreaName: session.serviceArea?.name || null,
           }
         : null,
     });
   }
+
+  const representedSessions = new Set(slots.flatMap((slot) => slot.session ? [slot.session.id] : []));
+  for (const session of sessions) {
+    if (!session.scheduledStartAt || representedSessions.has(session.id)) continue;
+    const startAt = session.scheduledStartAt;
+    const endAt = session.scheduledEndAt || new Date(startAt.getTime() + 50 * 60 * 1000);
+    slots.push({
+      timeSlot: `${startAt.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })} - ${endAt.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })}`,
+      startAt: startAt.toISOString(),
+      endAt: endAt.toISOString(),
+      isAvailable: false,
+      blockReason: 'Agendamento fora do horário habitual',
+      session: {
+        id: session.id,
+        sessionNumber: session.sessionNumber,
+        patientName: session.patient.patientProfile?.fullName || session.patient.fullName,
+        patientEmail: session.patient.patientProfile?.email || session.patient.email,
+        modality: session.modality,
+        status: session.status,
+        isAnonymous: Boolean(session.patient.patientProfile?.isAnonymous),
+        serviceAreaName: session.serviceArea?.name || null,
+      },
+    });
+  }
+  slots.sort((left, right) => left.startAt.localeCompare(right.startAt));
 
   // Filter by modality if requested
   const filteredSlots = query.modality && query.modality !== 'ALL'

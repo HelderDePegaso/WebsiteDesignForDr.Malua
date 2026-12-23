@@ -35,10 +35,10 @@ export function normalizeEmail(email: string): string {
 }
 
 /**
- * Normalizes phone number by removing spaces, dashes, parentheses.
+ * Normalizes a phone number to digits only.
  */
 export function normalizePhone(phone: string): string {
-  return phone.trim().replace(/[\s\-\(\)\.]/g, '');
+  return phone.trim().replace(/\D/g, '');
 }
 
 /**
@@ -49,9 +49,8 @@ export function isValidEmail(email: string): boolean {
 }
 
 /**
- * Validates phone format strictly.
+ * Accepts phone input only when it contains 7 to 15 digits and no other characters.
  */
 export function isValidPhone(phone: string): boolean {
-  const phoneDigitsOnly = phone.trim().replace(/\D/g, '');
-  return phoneDigitsOnly.length >= 7 && phoneDigitsOnly.length <= 15;
+  return /^\d{7,15}$/.test(phone.trim());
 }

@@ -15,13 +15,13 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    if (typeof body?.phone !== 'string' || !body.phone.trim()) {
-      return NextResponse.json({ success: false, message: 'O telefone do paciente é obrigatório.' }, { status: 400 });
+    if (body?.phone !== undefined && typeof body.phone !== 'string') {
+      return NextResponse.json({ success: false, message: 'O telefone do paciente é inválido.' }, { status: 400 });
     }
 
     const quickCall = await createQuickCall({
       creatorUserId: user.sub,
-      phone: body.phone,
+      phone: typeof body.phone === 'string' ? body.phone : undefined,
       patientName: typeof body.patientName === 'string' ? body.patientName : undefined,
     });
     const invite = await createCallInvite({

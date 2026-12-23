@@ -18,6 +18,7 @@ interface PatientItem {
   id: string;
   clinicalUserId: string;
   patientCode: string;
+  isAnonymous: boolean;
   fullName: string;
   email: string | null;
   phone: string | null;
@@ -33,6 +34,7 @@ interface PatientDetail {
   id: string;
   clinicalUserId: string;
   patientCode: string | null;
+  isAnonymous: boolean;
   fullName: string;
   email: string | null;
   phone: string | null;
@@ -137,6 +139,34 @@ function formatBytes(bytes: number) {
 function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose: () => void }) {
   const { data: patient, loading, error, refetch } = useFetch<PatientDetail>(`/api/admin/pacientes/${patientId}`);
   const [activeTab, setActiveTab] = useState<'info' | 'sessions' | 'evolution' | 'treatment' | 'documents'>('info');
+  const [conversionName, setConversionName] = useState('');
+  const [conversionEmail, setConversionEmail] = useState('');
+  const [conversionPhone, setConversionPhone] = useState('');
+  const [conversionError, setConversionError] = useState<string | null>(null);
+  const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
+  const [converting, setConverting] = useState(false);
+
+  async function convertPatient(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setConverting(true);
+    setConversionError(null);
+    try {
+      const response = await fetch(`/api/admin/pacientes/${patientId}/convert`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fullName: conversionName, email: conversionEmail, phone: conversionPhone }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.message || 'Não foi possível converter o paciente.');
+      setTemporaryPassword(result.data.temporaryPassword);
+      await refetch();
+    } catch (conversionError) {
+      setConversionError(conversionError instanceof Error ? conversionError.message : 'Erro ao converter o paciente.');
+    } finally {
+      setConverting(false);
+    }
+  }
+
   return (
     <div className="fixed inset-0 z-40 bg-[var(--background)] flex flex-col overflow-hidden">
       {/* Top Bar */}
@@ -169,6 +199,7 @@ function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose:
                   {STATUS_LABELS[patient.status]}
                 </span>
               )}
+              {patient?.isAnonymous && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-700">Anónimo</span>}
             </div>
           )}
         </div>
@@ -245,8 +276,32 @@ function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose:
                       <span className={`text-[11px] font-bold px-3 py-1 rounded-full ${patient.status ? STATUS_COLORS[patient.status] : 'bg-amber-500/10 text-amber-700'}`}>
                         {STATUS_LABELS[patient.status]}
                       </span>
+                      {patient.isAnonymous && <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-violet-500/10 text-violet-700">Paciente anónimo</span>}
                     </div>
                   </div>
+
+                  {temporaryPassword && !patient.isAnonymous && (
+                    <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">
+                      Conta real ativada. Palavra-passe temporária (mostrada uma vez): <code className="font-bold">{temporaryPassword}</code>
+                    </p>
+                  )}
+
+                  {patient.isAnonymous && (
+                    <form onSubmit={convertPatient} className="rounded-2xl border border-violet-300 bg-violet-50/70 p-5 space-y-4">
+                      <div>
+                        <h3 className="text-sm font-bold text-violet-900">Transformar em paciente real</h3>
+                        <p className="mt-1 text-xs text-violet-800">Os dados clínicos e as sessões ficam associados à mesma ficha.</p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <input required value={conversionName} onChange={(event) => setConversionName(event.target.value)} placeholder="Nome completo" className="rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm" />
+                        <input required type="email" value={conversionEmail} onChange={(event) => setConversionEmail(event.target.value)} placeholder="E-mail real" className="rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm" />
+                        <input type="tel" inputMode="numeric" pattern="[0-9]{7,15}" value={conversionPhone} onChange={(event) => setConversionPhone(event.target.value)} placeholder="Telefone real (apenas algarismos)" className="rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm" />
+                      </div>
+                      {conversionError && <p role="alert" className="text-xs text-red-700">{conversionError}</p>}
+                      {temporaryPassword && <p className="rounded-lg bg-white p-3 text-xs text-violet-900">Conta ativada. Palavra-passe temporária: <code className="font-bold">{temporaryPassword}</code></p>}
+                      <button disabled={converting} className="rounded-lg bg-violet-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{converting ? 'A converter…' : 'Converter paciente'}</button>
+                    </form>
+                  )}
 
                   {/* Info Grid */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -567,9 +622,11 @@ function RegisterPatientPage({ onClose, onSuccess }: { onClose: () => void; onSu
                     <label className={labelClass}>Telemóvel <span className="text-red-500">*</span></label>
                     <input
                       type="tel"
+                      inputMode="numeric"
+                      pattern="[0-9]{7,15}"
                       value={form.phone}
                       onChange={(e) => handleChange('phone', e.target.value)}
-                      placeholder="+244 9XX XXX XXX"
+                      placeholder="2449XXXXXXXX (apenas algarismos)"
                       className={inputClass}
                       required
                     />
@@ -609,9 +666,11 @@ function RegisterPatientPage({ onClose, onSuccess }: { onClose: () => void; onSu
                     <label className={labelClass}>Telemóvel</label>
                     <input
                       type="tel"
+                      inputMode="numeric"
+                      pattern="[0-9]{7,15}"
                       value={form.emergencyContactPhone}
                       onChange={(e) => handleChange('emergencyContactPhone', e.target.value)}
-                      placeholder="+244 9XX XXX XXX"
+                      placeholder="2449XXXXXXXX (apenas algarismos)"
                       className={inputClass}
                     />
                   </div>
@@ -920,7 +979,7 @@ export default function PacientesPage() {
           {patients.map((patient) => (
             <div
               key={patient.id}
-              className="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 shadow-xs hover:border-[var(--primary)]/50 transition-all flex flex-col justify-between space-y-4 group"
+              className={`bg-[var(--card)] border rounded-2xl p-5 shadow-xs hover:border-[var(--primary)]/50 transition-all flex flex-col justify-between space-y-4 group ${patient.isAnonymous ? 'border-violet-300 ring-1 ring-violet-200' : 'border-[var(--border)]'}`}
             >
               <div className="space-y-3">
                 <div className="flex items-start justify-between">
@@ -931,6 +990,7 @@ export default function PacientesPage() {
                     <span className="text-[10px] font-mono text-[var(--muted-foreground)] uppercase">
                       {patient.patientCode || patient.id.slice(0, 8)}
                     </span>
+                    {patient.isAnonymous && <span className="mt-1 inline-flex text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-700">Paciente anónimo</span>}
                   </div>
                   <span className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full ${patient.status ? STATUS_COLORS[patient.status] : 'bg-amber-500/10 text-amber-700'}`}>
                     {STATUS_LABELS[patient.status]}

@@ -2,7 +2,7 @@ import prisma from '@/lib/prisma';
 import { UserRole, UserStatus, Gender, PatientOnboardingStatus, Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
-import { normalizeEmail, normalizePhone } from '@/lib/auth/identifier';
+import { isValidEmail, isValidPhone, normalizeEmail, normalizePhone } from '@/lib/auth/identifier';
 
 export interface CreatePatientInput {
   fullName: string;
@@ -63,6 +63,7 @@ export async function getPatients(query: PatientListQuery) {
     id: profile.userId,
     clinicalUserId: profile.userId,
     patientCode: profile.patientCode,
+    isAnonymous: profile.isAnonymous,
     fullName: profile.fullName,
     email: profile.email,
     phone: profile.phone,
@@ -97,6 +98,7 @@ export async function getPatientById(patientUserId: string) {
     id: profile.userId,
     clinicalUserId: profile.userId,
     patientCode: profile.patientCode,
+    isAnonymous: profile.isAnonymous,
     fullName: profile.fullName,
     email: profile.email,
     phone: profile.phone,
@@ -123,6 +125,57 @@ export async function getPatientById(patientUserId: string) {
   };
 }
 
+export async function convertAnonymousPatient(input: {
+  patientUserId: string;
+  fullName: string;
+  email: string;
+  phone?: string;
+}) {
+  const fullName = input.fullName.trim();
+  const email = normalizeEmail(input.email);
+  const rawPhone = input.phone?.trim() || null;
+  if (rawPhone && !isValidPhone(rawPhone)) throw new Error('O telefone deve conter apenas algarismos.');
+  const phone = rawPhone ? normalizePhone(rawPhone) : null;
+  if (!fullName || !email || !isValidEmail(email)) throw new Error('Informe um nome completo e um e-mail válido.');
+
+  const profile = await prisma.patientProfile.findUnique({ where: { userId: input.patientUserId } });
+  if (!profile) throw new Error('Paciente não encontrado.');
+  if (!profile.isAnonymous) throw new Error('Este paciente já é uma conta real.');
+
+  const [emailUser, emailProfile, phoneUser, phoneProfile] = await Promise.all([
+    prisma.user.findFirst({ where: { email, id: { not: input.patientUserId } }, select: { id: true } }),
+    prisma.patientProfile.findFirst({ where: { email, userId: { not: input.patientUserId } }, select: { userId: true } }),
+    phone ? prisma.user.findFirst({ where: { phone, id: { not: input.patientUserId } }, select: { id: true } }) : null,
+    phone ? prisma.patientProfile.findFirst({ where: { phone, userId: { not: input.patientUserId } }, select: { userId: true } }) : null,
+  ]);
+  if (emailUser || emailProfile) throw new Error('Este e-mail já está associado a outra conta ou paciente.');
+  if (phoneUser || phoneProfile) throw new Error('Este telefone já está associado a outra conta ou paciente.');
+
+  const temporaryPassword = randomBytes(18).toString('base64url');
+  const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+  const updated = await prisma.$transaction(async (transaction) => {
+    const patientProfile = await transaction.patientProfile.update({
+      where: { userId: input.patientUserId },
+      data: { fullName, email, phone, isAnonymous: false },
+    });
+    const user = await transaction.user.update({
+      where: { id: input.patientUserId },
+      data: { fullName, email, phone, passwordHash, status: UserStatus.ACTIVE },
+      select: { id: true, status: true },
+    });
+    return { profile: patientProfile, user };
+  });
+
+  return {
+    id: updated.user.id,
+    fullName: updated.profile.fullName,
+    email: updated.profile.email,
+    phone: updated.profile.phone,
+    status: updated.user.status,
+    temporaryPassword,
+  };
+}
+
 export async function generateNextPatientCode(): Promise<string> {
   const profiles = await prisma.patientProfile.findMany({
     where: { patientCode: { startsWith: 'PAT-' } },
@@ -138,7 +191,14 @@ export async function generateNextPatientCode(): Promise<string> {
 export async function createPatient(input: CreatePatientInput) {
   const fullName = input.fullName.trim();
   const email = input.email?.trim() ? normalizeEmail(input.email) : null;
-  const phone = input.phone?.trim() ? normalizePhone(input.phone) : null;
+  const rawPhone = input.phone?.trim() || null;
+  if (rawPhone && !isValidPhone(rawPhone)) throw new Error('O telefone deve conter apenas algarismos.');
+  const phone = rawPhone ? normalizePhone(rawPhone) : null;
+  const rawEmergencyContactPhone = input.emergencyContactPhone?.trim() || null;
+  if (rawEmergencyContactPhone && !isValidPhone(rawEmergencyContactPhone)) {
+    throw new Error('O telefone de emergência deve conter apenas algarismos.');
+  }
+  const emergencyContactPhone = rawEmergencyContactPhone ? normalizePhone(rawEmergencyContactPhone) : null;
   const activateAccount = input.createAccount !== false;
   if (!fullName) throw new Error('O nome completo é obrigatório.');
   if (!email && !phone) throw new Error('Informe e-mail ou telefone para a ficha do paciente.');
@@ -175,7 +235,7 @@ export async function createPatient(input: CreatePatientInput) {
         gender: input.gender || null,
         address: input.address?.trim() || null,
         emergencyContactName: input.emergencyContactName?.trim() || null,
-        emergencyContactPhone: input.emergencyContactPhone?.trim() || null,
+        emergencyContactPhone,
         onboardingStatus: input.onboardingStatus || PatientOnboardingStatus.PENDING,
       } },
     },

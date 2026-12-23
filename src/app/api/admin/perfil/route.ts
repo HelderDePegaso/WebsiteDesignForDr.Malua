@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthCookie } from '@/lib/auth/cookies';
 import { verifyAuthToken } from '@/lib/auth/jwt';
 import { getPsychologistProfile, updatePsychologistProfile } from '@/lib/services/profileService';
+import { isValidPhone } from '@/lib/auth/identifier';
 
 // ── GET /api/admin/perfil ─────────────────────────────────────────────────────
 // Returns the full profile of the authenticated psychologist.
@@ -54,6 +55,10 @@ export async function PATCH(req: NextRequest) {
     // Basic validation
     if (fullName !== undefined && typeof fullName !== 'string')
       return NextResponse.json({ message: 'Nome inválido.' }, { status: 400 });
+    if (phone !== undefined && typeof phone !== 'string')
+      return NextResponse.json({ message: 'O telefone é inválido.' }, { status: 400 });
+    if (typeof phone === 'string' && phone.trim() && !isValidPhone(phone.trim()))
+      return NextResponse.json({ message: 'O telefone deve conter apenas algarismos.' }, { status: 400 });
 
     const updated = await updatePsychologistProfile(payload.sub, {
       fullName: fullName?.trim(),

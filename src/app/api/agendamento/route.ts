@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createPublicBookingRequest } from '@/lib/services/sessionService';
+import { isValidPhone } from '@/lib/auth/identifier';
 
 export async function POST(req: NextRequest) {
   try {
@@ -10,6 +11,9 @@ export async function POST(req: NextRequest) {
     }
     if (!body.telefone?.trim()) {
       return NextResponse.json({ success: false, message: 'O número de telefone é obrigatório.' }, { status: 400 });
+    }
+    if (!isValidPhone(body.telefone)) {
+      return NextResponse.json({ success: false, message: 'O telefone deve conter apenas algarismos.' }, { status: 400 });
     }
     if (!body.mensagem?.trim()) {
       return NextResponse.json({ success: false, message: 'A mensagem / motivo da consulta é obrigatória.' }, { status: 400 });

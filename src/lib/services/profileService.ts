@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
+import { isValidPhone, normalizePhone } from '@/lib/auth/identifier';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -125,14 +126,19 @@ export async function updatePsychologistProfile(
   userId: string,
   data: ProfileUpdateInput
 ): Promise<PublicProfileDTO> {
+  if (data.phone !== undefined && !isValidPhone(data.phone)) {
+    throw new Error('O telefone deve conter apenas algarismos.');
+  }
+  const phone = data.phone === undefined ? undefined : normalizePhone(data.phone);
+
   // Update base User fields if provided
-  if (data.fullName || data.email || data.phone) {
+  if (data.fullName || data.email || phone) {
     await prisma.user.update({
       where: { id: userId },
       data: {
         ...(data.fullName ? { fullName: data.fullName } : {}),
         ...(data.email !== undefined ? { email: data.email } : {}),
-        ...(data.phone !== undefined ? { phone: data.phone } : {}),
+        ...(phone !== undefined ? { phone } : {}),
       },
     });
   }

@@ -32,7 +32,7 @@ interface OnlineQueueData {
 }
 
 interface QuickCallCreated {
-  quickCall: { id: string; patientName: string | null };
+  quickCall: { id: string; patientName: string | null; sessionId: string; sessionNumber: number };
   invite: { url: string; code: string; expiresAt: string };
 }
 
@@ -50,6 +50,7 @@ export default function AtendimentoOnlinePage() {
   const [quickCallCreated, setQuickCallCreated] = useState<QuickCallCreated | null>(null);
   const [quickCallError, setQuickCallError] = useState<string | null>(null);
   const [quickCallLoading, setQuickCallLoading] = useState(false);
+  const [copiedValue, setCopiedValue] = useState<'link' | 'code' | null>(null);
   const [processLoading, setProcessLoading] = useState(false);
   const [processMessage, setProcessMessage] = useState<string | null>(null);
 
@@ -128,8 +129,16 @@ export default function AtendimentoOnlinePage() {
     }
   };
 
-  const copyText = async (value: string) => {
-    await navigator.clipboard.writeText(value);
+  const copyText = async (value: string, kind: 'link' | 'code') => {
+    setQuickCallError(null);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Este navegador não disponibiliza a área de transferência.');
+      await navigator.clipboard.writeText(value);
+      setCopiedValue(kind);
+      window.setTimeout(() => setCopiedValue(null), 1800);
+    } catch (error) {
+      setQuickCallError(error instanceof Error ? error.message : 'Não foi possível copiar para a área de transferência.');
+    }
   };
 
   const createQuickCallEncounter = async () => {
@@ -193,12 +202,13 @@ export default function AtendimentoOnlinePage() {
             {!quickCallCreated ? (
               <form onSubmit={handleCreateQuickCall} className="space-y-4">
                 <label className="block space-y-1.5">
-                  <span className="text-xs font-semibold text-[var(--muted-foreground)]">Nome do paciente</span>
-                  <input required value={quickCallName} onChange={(event) => setQuickCallName(event.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" />
+                  <span className="text-xs font-semibold text-[var(--muted-foreground)]">Nome do paciente (opcional)</span>
+                  <input value={quickCallName} onChange={(event) => setQuickCallName(event.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" />
                 </label>
                 <label className="block space-y-1.5">
-                  <span className="text-xs font-semibold text-[var(--muted-foreground)]">Telefone validado no convite</span>
-                  <input required type="tel" value={quickCallPhone} onChange={(event) => setQuickCallPhone(event.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" />
+                  <span className="text-xs font-semibold text-[var(--muted-foreground)]">Telefone do paciente (opcional)</span>
+                  <input type="tel" inputMode="numeric" pattern="[0-9]{7,15}" value={quickCallPhone} onChange={(event) => setQuickCallPhone(event.target.value)} className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2.5 text-sm" />
+                  <span className="block text-[11px] text-[var(--muted-foreground)]">Sem telefone ou sem ficha correspondente, será criada uma conta anónima com um número sequencial.</span>
                 </label>
                 {quickCallError && <p role="alert" className="text-sm text-red-600">{quickCallError}</p>}
                 <button disabled={quickCallLoading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">
@@ -211,14 +221,15 @@ export default function AtendimentoOnlinePage() {
                 <p className="text-sm text-[var(--foreground)]">Convite de <b>{quickCallCreated.quickCall.patientName || quickCallName}</b>. O link expira em cinco minutos e deve ser partilhado separadamente do código.</p>
                 <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3">
                   <code className="min-w-0 flex-1 truncate text-xs">{quickCallCreated.invite.url}</code>
-                  <button type="button" onClick={() => void copyText(quickCallCreated.invite.url)} aria-label="Copiar link" className="p-2 text-[var(--primary)]"><Copy className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => void copyText(quickCallCreated.invite.url, 'link')} aria-label={copiedValue === 'link' ? 'Link copiado' : 'Copiar link'} title={copiedValue === 'link' ? 'Link copiado' : 'Copiar link'} className="p-2 text-[var(--primary)]"><Copy className="h-4 w-4" /></button>
                 </div>
+                <p aria-live="polite" className="min-h-4 text-xs text-emerald-700">{copiedValue === 'link' ? 'Link copiado para a área de transferência.' : copiedValue === 'code' ? 'Código copiado para a área de transferência.' : ''}</p>
                 <div className="flex items-center justify-between rounded-lg border border-amber-500/20 bg-amber-500/10 p-3">
                   <span className="text-xs font-semibold text-amber-800">Código para enviar separadamente</span>
                   <code className="text-lg font-bold tracking-[0.3em] text-amber-900">{quickCallCreated.invite.code}</code>
                 </div>
                 <div className="flex gap-3">
-                  <button type="button" onClick={() => void copyText(quickCallCreated.invite.code)} className="flex-1 rounded-xl border border-[var(--border)] px-4 py-3 text-sm font-semibold">Copiar código</button>
+                  <button type="button" onClick={() => void copyText(quickCallCreated.invite.code, 'code')} className="flex-1 rounded-xl border border-[var(--border)] px-4 py-3 text-sm font-semibold">{copiedValue === 'code' ? 'Código copiado' : 'Copiar código'}</button>
                   <button type="button" onClick={() => void handleJoinQuickCall()} disabled={joiningSessionId === quickCallCreated.quickCall.id} className="flex-1 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">Entrar na chamada</button>
                 </div>
                 <button type="button" onClick={() => void createQuickCallEncounter()} disabled={processLoading} className="w-full rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-3 text-sm font-semibold text-indigo-800 disabled:opacity-50">

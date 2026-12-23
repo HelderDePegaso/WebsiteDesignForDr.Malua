@@ -13,9 +13,10 @@ const privateHeaders = { 'Cache-Control': 'no-store, private' };
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    if (typeof body?.token !== 'string' || typeof body?.code !== 'string' || typeof body?.phone !== 'string') {
+    if (typeof body?.token !== 'string' || typeof body?.code !== 'string'
+      || (body.phone !== undefined && typeof body.phone !== 'string')) {
       return NextResponse.json(
-        { success: false, message: 'Informe o telefone e o código enviado pelo profissional.' },
+        { success: false, message: 'Informe o código do convite e, se solicitado, o telefone.' },
         { status: 400, headers: privateHeaders },
       );
     }
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
     const result = await redeemCallInvite({
       token: body.token,
       code: body.code,
-      phone: body.phone,
+      phone: typeof body.phone === 'string' ? body.phone : undefined,
       authenticatedUserId: user?.sub,
     });
 

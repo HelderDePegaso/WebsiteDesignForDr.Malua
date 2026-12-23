@@ -59,9 +59,9 @@ export default function CallInvitePage({ params }: PageProps) {
             <input
               type="tel"
               autoComplete="tel"
-              required
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
+              placeholder="Opcional para convites anónimos"
               className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] py-2.5 pl-10 pr-3 text-sm"
             />
           </span>

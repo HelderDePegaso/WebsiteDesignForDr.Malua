@@ -45,6 +45,7 @@ export async function getOrCreateCallEncounter(input: {
           patientUserId: true,
           encounterId: true,
           patientName: true,
+          session: { select: { id: true } },
         },
       });
       if (!quickCall) throw new VideoSessionError('Chamada rápida não encontrada.', 404);
@@ -52,6 +53,7 @@ export async function getOrCreateCallEncounter(input: {
         throw new VideoSessionError('Acesso negado a esta chamada rápida.', 403);
       }
       if (quickCall.encounterId) {
+        if (quickCall.session) await transaction.session.update({ where: { id: quickCall.session.id }, data: { encounterId: quickCall.encounterId } });
         return transaction.encounter.findUniqueOrThrow({ where: { id: quickCall.encounterId } });
       }
       patientUserId = quickCall.patientUserId;
@@ -85,6 +87,7 @@ export async function getOrCreateCallEncounter(input: {
         where: { id: input.quickCallId },
         data: { encounterId: encounter.id },
       });
+      await transaction.session.updateMany({ where: { quickCallId: input.quickCallId }, data: { encounterId: encounter.id } });
     }
 
     return encounter;

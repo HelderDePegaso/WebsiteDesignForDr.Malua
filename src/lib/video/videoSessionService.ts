@@ -364,6 +364,17 @@ export async function markQuickCallVideoStarted(quickCallId: string, user: Reque
       data: { status: VideoSessionStatus.ACTIVE, startedAt: quickCall.videoSession!.startedAt || now },
     });
     if (!updated.count) throw new VideoSessionError('A chamada rápida já foi encerrada.', 400);
+    const linkedSession = await transaction.session.findUnique({ where: { quickCallId: quickCall.id }, select: { id: true, status: true } });
+    if (linkedSession && linkedSession.status !== SessionStatus.IN_PROGRESS && linkedSession.status !== SessionStatus.COMPLETED) {
+      await transaction.session.update({ where: { id: linkedSession.id }, data: { status: SessionStatus.IN_PROGRESS, startedAt: now } });
+      await transaction.sessionStatusHistory.create({ data: {
+        sessionId: linkedSession.id,
+        fromStatus: linkedSession.status,
+        toStatus: SessionStatus.IN_PROGRESS,
+        changedByUserId: quickCall.createdByUserId,
+        reason: 'Consulta rápida iniciada através do convite online.',
+      } });
+    }
   });
 }
 
@@ -441,6 +452,17 @@ export async function endQuickCallVideoSession(
       where: { id: quickCall.id },
       data: { status: QuickCallStatus.ENDED, endedAt: now },
     });
+    const linkedSession = await transaction.session.findUnique({ where: { quickCallId: quickCall.id }, select: { id: true, status: true } });
+    if (linkedSession && linkedSession.status !== SessionStatus.COMPLETED) {
+      await transaction.session.update({ where: { id: linkedSession.id }, data: { status: SessionStatus.COMPLETED, endedAt: now } });
+      await transaction.sessionStatusHistory.create({ data: {
+        sessionId: linkedSession.id,
+        fromStatus: linkedSession.status,
+        toStatus: SessionStatus.COMPLETED,
+        changedByUserId: user.id,
+        reason: 'Consulta rápida encerrada pelo profissional.',
+      } });
+    }
     if (quickCall.videoSession) {
       await transaction.videoSession.update({
         where: { id: quickCall.videoSession.id },

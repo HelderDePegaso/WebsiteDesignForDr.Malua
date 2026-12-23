@@ -20,6 +20,7 @@ interface SessionItem {
   patientEmail: string | null;
   patientPhone: string | null;
   patientCode: string | null;
+  isAnonymous: boolean;
   serviceAreaId: string | null;
   serviceAreaName: string | null;
   modality: SessionModality;
@@ -210,7 +211,7 @@ function SessionCard({ session, onStatusChange, onOpenRequestedModal, updating }
       </div>
 
       {/* Patient Name */}
-      <h3 className="text-xs font-bold text-[var(--foreground)] leading-tight">{session.patientName}</h3>
+      <h3 className="text-xs font-bold text-[var(--foreground)] leading-tight">{session.patientName} {session.isAnonymous && <span className="ml-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[10px] text-violet-700">Anónimo</span>}</h3>
 
       {/* Service Area */}
       {session.serviceAreaName && (
@@ -437,6 +438,7 @@ function RequestedSessionModal({ session, onClose, onConfirm, onCancel, updating
           <div className="bg-[var(--background)] border border-[var(--border)] rounded-xl p-4 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-bold text-sm text-[var(--foreground)]">{session.patientName}</span>
+              {session.isAnonymous && <span className="rounded-full bg-violet-500/10 px-2 py-0.5 text-[10px] font-bold text-violet-700">Paciente anónimo</span>}
               {session.patientCode && (
                 <span className="font-mono text-[10px] bg-[var(--secondary)] px-2 py-0.5 rounded text-[var(--muted-foreground)]">
                   {session.patientCode}

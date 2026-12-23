@@ -261,7 +261,9 @@ export default function PerfilProfissionalPage() {
             <div className="relative">
               <Phone className="w-4 h-4 absolute left-3.5 top-3 text-[var(--muted-foreground)]" />
               <input
-                type="text"
+                type="tel"
+                inputMode="numeric"
+                pattern="[0-9]{7,15}"
                 {...field('phone')}
                 className="w-full pl-10 pr-4 py-2.5 bg-[var(--background)] border border-[var(--border)] rounded-xl text-sm text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/40"
               />

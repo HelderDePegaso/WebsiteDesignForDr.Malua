@@ -181,6 +181,7 @@ model PatientProfile {
   emergencyContactName  String?
   emergencyContactPhone String?
   onboardingStatus      PatientOnboardingStatus @default(PENDING)
+  isAnonymous           Boolean                 @default(false)
   createdAt             DateTime                @default(now()) @db.Timestamptz
   updatedAt             DateTime                @updatedAt @db.Timestamptz
 
@@ -303,6 +304,7 @@ model Session {
   cancellationReason       String?         @db.Text
   rescheduledFromSessionId String?         @db.Uuid
   encounterId              String?         @db.Uuid
+  quickCallId              String?         @unique @db.Uuid
   createdByUserId          String          @db.Uuid
   updatedAt                DateTime        @updatedAt @db.Timestamptz
 
@@ -312,6 +314,7 @@ model Session {
   psychologist  User           @relation("PsychologistSessions", fields: [psychologistUserId], references: [id])
   serviceArea   ServiceArea?   @relation(fields: [serviceAreaId], references: [id])
   createdBy     User           @relation("CreatedBySessions", fields: [createdByUserId], references: [id])
+  quickCall     QuickCall?     @relation(fields: [quickCallId], references: [id], onDelete: SetNull)
 
   /// Self-referential: links rescheduled session to the original
   rescheduledFromSession Session?  @relation("RescheduledFrom", fields: [rescheduledFromSessionId], references: [id])
@@ -375,9 +378,10 @@ model VideoSession {
 model QuickCall {
   id              String          @id @default(uuid()) @db.Uuid
   createdByUserId String          @db.Uuid
-  patientUserId   String?         @db.Uuid
+  patientUserId   String          @db.Uuid
   encounterId     String?         @db.Uuid
   expectedPhone   String
+  phoneProvided   Boolean         @default(true)
   patientName     String?
   provider        VideoProvider
   status          QuickCallStatus @default(WAITING)
@@ -387,9 +391,10 @@ model QuickCall {
   updatedAt       DateTime        @updatedAt @db.Timestamptz
 
   createdBy     User           @relation("QuickCallCreator", fields: [createdByUserId], references: [id])
-  patientProfile PatientProfile? @relation(fields: [patientUserId], references: [userId], onDelete: SetNull)
+  patientProfile PatientProfile @relation(fields: [patientUserId], references: [userId], onDelete: Cascade)
   encounter     Encounter?     @relation(fields: [encounterId], references: [id], onDelete: SetNull)
   videoSession  VideoSession?
+  session       Session?
   invitations   CallInvite[]
 
   @@index([status, createdAt])
@@ -401,7 +406,7 @@ model CallInvite {
   id              String    @id @default(uuid()) @db.Uuid
   tokenHash       String    @unique
   codeHash        String
-  expectedPhone   String
+  expectedPhone   String?
   requiresAccount Boolean   @default(false)
   sessionId       String?   @db.Uuid
   quickCallId     String?   @db.Uuid
