@@ -14,6 +14,7 @@ interface PageProps {
 interface PatientSessionDetails {
   id: string;
   sessionNumber: number;
+  encounterSessionNumber: number | null;
   modality: string;
   status: string;
   scheduledStartAt: string | null;
@@ -134,7 +135,7 @@ export default function PatientSessionPage({ params }: PageProps) {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-sm font-semibold text-emerald-700">Detalhes da sessão</p>
-            <h1 className="mt-1 font-serif text-2xl font-bold">Sessão #{session.sessionNumber}</h1>
+            <h1 className="mt-1 font-serif text-2xl font-bold">Sessão {session.encounterSessionNumber ? `#${session.encounterSessionNumber}` : 'N/A'}</h1>
             <p className="mt-2 text-sm text-[var(--muted-foreground)]">
               {formatDate(session.scheduledStartAt)} · {session.modality === 'PRESENTIAL' ? 'Presencial' : 'Online'}
               {session.serviceAreaName ? ` · ${session.serviceAreaName}` : ''}

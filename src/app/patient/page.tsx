@@ -12,6 +12,7 @@ interface PatientOverview {
   sessions: Array<{
     id: string;
     sessionNumber: number;
+    encounterSessionNumber: number | null;
     modality: string;
     status: string;
     scheduledStartAt: string | null;
@@ -58,7 +59,7 @@ export default function PatientHomePage() {
     || data.sessions
       .filter((session) => session.status === 'CONFIRMED' && session.scheduledStartAt && new Date(session.scheduledStartAt) > new Date())
       .sort((a, b) => new Date(a.scheduledStartAt!).getTime() - new Date(b.scheduledStartAt!).getTime())[0];
-  const allTasks = data.sessions.flatMap((session) => session.tasks.map((task) => ({ ...task, sessionNumber: session.sessionNumber })));
+  const allTasks = data.sessions.flatMap((session) => session.tasks.map((task) => ({ ...task, sessionNumber: session.encounterSessionNumber })));
   const visibleTasks = showAllTasks ? allTasks : allTasks.slice(0, 5);
   const visibleDiagnoses = showAllDiagnoses ? data.diagnoses : data.diagnoses.slice(0, 5);
 
@@ -75,7 +76,7 @@ export default function PatientHomePage() {
               <div>
                 <p className="font-semibold">{nextSession.canJoin ? 'A sua sessão pode começar' : 'Próxima sessão'}</p>
                 <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                  Sessão #{nextSession.sessionNumber} · {formatDate(nextSession.scheduledStartAt)}
+                  Sessão {nextSession.encounterSessionNumber ? `#${nextSession.encounterSessionNumber}` : 'N/A'} · {formatDate(nextSession.scheduledStartAt)}
                 </p>
               </div>
             </div>
@@ -115,7 +116,7 @@ export default function PatientHomePage() {
             {data.sessions.slice(0, 4).map((session) => (
               <Link key={session.id} href={`/patient/sessoes/${session.id}`} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 transition hover:border-emerald-600/50">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="font-semibold">Sessão #{session.sessionNumber}</span>
+                  <span className="font-semibold">Sessão {session.encounterSessionNumber ? `#${session.encounterSessionNumber}` : 'N/A'}</span>
                   {session.pendingTaskCount > 0 && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-800">
                       <Clock3 className="h-3.5 w-3.5" /> {session.pendingTaskCount} tarefa{session.pendingTaskCount === 1 ? '' : 's'} pendente{session.pendingTaskCount === 1 ? '' : 's'}
@@ -166,7 +167,7 @@ export default function PatientHomePage() {
               <article key={task.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
                 <div>
                   <p className="font-semibold">{task.title}</p>
-                  <p className="mt-1 text-xs text-[var(--muted-foreground)]">Sessão #{task.sessionNumber}{task.dueAt ? ` · Prazo: ${formatDate(task.dueAt)}` : ''}</p>
+                  <p className="mt-1 text-xs text-[var(--muted-foreground)]">Sessão {task.sessionNumber ? `#${task.sessionNumber}` : 'N/A'}{task.dueAt ? ` · Prazo: ${formatDate(task.dueAt)}` : ''}</p>
                 </div>
                 <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${task.status === 'COMPLETED' ? 'bg-emerald-500/10 text-emerald-800' : 'bg-amber-500/10 text-amber-800'}`}>
                   {task.status === 'COMPLETED' ? 'Concluída' : 'Pendente'}

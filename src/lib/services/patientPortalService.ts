@@ -89,6 +89,7 @@ export async function getPatientSessions(userId: string) {
     select: {
       id: true,
       sessionNumber: true,
+      encounterSessionNumber: true,
       modality: true,
       status: true,
       scheduledStartAt: true,
@@ -112,6 +113,7 @@ export async function getPatientSessions(userId: string) {
     return {
       id: session.id,
       sessionNumber: session.sessionNumber,
+      encounterSessionNumber: session.encounterSessionNumber,
       modality: session.modality,
       status: session.status,
       scheduledStartAt: session.scheduledStartAt?.toISOString() || null,
@@ -163,6 +165,7 @@ export async function getPatientSessionDetails(input: {
     select: {
       id: true,
       sessionNumber: true,
+      encounterSessionNumber: true,
       modality: true,
       status: true,
       scheduledStartAt: true,
@@ -198,6 +201,7 @@ export async function getPatientSessionDetails(input: {
   return {
     id: session.id,
     sessionNumber: session.sessionNumber,
+    encounterSessionNumber: session.encounterSessionNumber,
     modality: session.modality,
     status: session.status,
     scheduledStartAt: session.scheduledStartAt?.toISOString() || null,

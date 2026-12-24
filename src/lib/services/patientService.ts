@@ -113,6 +113,7 @@ export async function getPatientById(patientUserId: string) {
     sessions: sessions.map((s) => ({
       id: s.id,
       sessionNumber: s.sessionNumber,
+      encounterSessionNumber: s.encounterSessionNumber,
       scheduledStartAt: s.scheduledStartAt?.toISOString() || null,
       scheduledEndAt: s.scheduledEndAt?.toISOString() || null,
       modality: s.modality,

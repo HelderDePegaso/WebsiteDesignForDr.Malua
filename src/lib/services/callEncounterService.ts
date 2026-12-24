@@ -1,6 +1,23 @@
-import { EncounterStatus, UserRole } from '@prisma/client';
+import { EncounterStatus, Prisma, UserRole } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { VideoSessionError } from '@/lib/video/videoSessionService';
+import { renumberEncounterSessions } from './encounterSessionNumber';
+
+async function attachSessionToEncounter(
+  transaction: Prisma.TransactionClient,
+  sessionId: string,
+  encounterId: string,
+) {
+  const session = await transaction.session.findUniqueOrThrow({
+    where: { id: sessionId },
+    select: { encounterId: true },
+  });
+  await transaction.session.update({ where: { id: sessionId }, data: { encounterId } });
+  if (session.encounterId && session.encounterId !== encounterId) {
+    await renumberEncounterSessions(transaction, session.encounterId);
+  }
+  await renumberEncounterSessions(transaction, encounterId);
+}
 
 export async function getOrCreateCallEncounter(input: {
   clinicianId: string;
@@ -53,7 +70,7 @@ export async function getOrCreateCallEncounter(input: {
         throw new VideoSessionError('Acesso negado a esta chamada rápida.', 403);
       }
       if (quickCall.encounterId) {
-        if (quickCall.session) await transaction.session.update({ where: { id: quickCall.session.id }, data: { encounterId: quickCall.encounterId } });
+        if (quickCall.session) await attachSessionToEncounter(transaction, quickCall.session.id, quickCall.encounterId);
         return transaction.encounter.findUniqueOrThrow({ where: { id: quickCall.encounterId } });
       }
       patientUserId = quickCall.patientUserId;
@@ -78,16 +95,17 @@ export async function getOrCreateCallEncounter(input: {
     }
 
     if (input.sessionId) {
-      await transaction.session.update({
-        where: { id: input.sessionId },
-        data: { encounterId: encounter.id },
-      });
+      await attachSessionToEncounter(transaction, input.sessionId, encounter.id);
     } else {
       await transaction.quickCall.update({
         where: { id: input.quickCallId },
         data: { encounterId: encounter.id },
       });
-      await transaction.session.updateMany({ where: { quickCallId: input.quickCallId }, data: { encounterId: encounter.id } });
+      const linkedSession = await transaction.session.findUnique({
+        where: { quickCallId: input.quickCallId },
+        select: { id: true },
+      });
+      if (linkedSession) await attachSessionToEncounter(transaction, linkedSession.id, encounter.id);
     }
 
     return encounter;

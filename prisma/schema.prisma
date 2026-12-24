@@ -288,6 +288,7 @@ model ServiceArea {
 model Session {
   id                       String          @id @default(uuid()) @db.Uuid
   sessionNumber            Int             @unique @default(autoincrement())
+  encounterSessionNumber   Int?
   patientUserId            String          @db.Uuid
   psychologistUserId       String          @db.Uuid
   serviceAreaId            String?         @db.Uuid
@@ -329,6 +330,7 @@ model Session {
   callInvites   CallInvite[]
 
   @@index([patientUserId])
+  @@index([patientUserId, encounterId, encounterSessionNumber])
   @@index([encounterId])
   @@index([psychologistUserId])
   @@index([psychologistUserId, scheduledStartAt])

@@ -49,6 +49,7 @@ interface PatientDetail {
   sessions: Array<{
     id: string;
     sessionNumber: number;
+    encounterSessionNumber: number | null;
     scheduledStartAt: string;
     scheduledEndAt: string;
     modality: SessionModality;
@@ -358,7 +359,7 @@ function PatientDetailPage({ patientId, onClose }: { patientId: string; onClose:
                     patient.sessions.map((s) => (
                       <div key={s.id} className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-3 shadow-xs">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-mono font-bold text-[var(--primary)]">#{s.sessionNumber}</span>
+                          <span className="text-xs font-mono font-bold text-[var(--primary)]">{s.encounterSessionNumber ? `#${s.encounterSessionNumber}` : 'N/A'}</span>
                           <span className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full ${SESSION_STATUS_COLORS[s.status]}`}>
                             {SESSION_STATUS_LABELS[s.status]}
                           </span>

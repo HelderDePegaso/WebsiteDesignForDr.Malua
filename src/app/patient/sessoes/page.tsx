@@ -8,6 +8,7 @@ import { useFetch } from '@/hooks/useFetch';
 interface PatientSession {
   id: string;
   sessionNumber: number;
+  encounterSessionNumber: number | null;
   modality: string;
   status: string;
   scheduledStartAt: string | null;
@@ -76,7 +77,7 @@ export default function PatientSessionsPage() {
           <article key={session.id} className={`flex h-[clamp(19rem,38vh,25rem)] w-[min(86vw,23rem)] shrink-0 snap-start flex-col rounded-2xl border bg-[var(--card)] p-5 transition hover:border-emerald-600/50 sm:w-[22rem] lg:w-[24rem] ${session.pendingTaskCount ? 'border-amber-500/40' : 'border-[var(--border)]'}`}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="font-serif text-xl font-bold">Sess&#227;o #{session.sessionNumber}</h2>
+                <h2 className="font-serif text-xl font-bold">Sess&#227;o {session.encounterSessionNumber ? `#${session.encounterSessionNumber}` : 'N/A'}</h2>
                 <p className="mt-1 truncate text-sm text-[var(--muted-foreground)]">{formatDate(session.scheduledStartAt)}</p>
                 {session.serviceAreaName && <p className="mt-1 truncate text-xs text-[var(--muted-foreground)]">{session.serviceAreaName}</p>}
               </div>
